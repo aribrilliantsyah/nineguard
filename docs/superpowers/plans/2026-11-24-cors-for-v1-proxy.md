@@ -2,7 +2,7 @@
 
 ## Why
 
-A browser web app (promptpaste, hosted on its own subdomain, e.g. `https://<app-domain>`) needs to call
+A browser web app (hosted on its own subdomain, e.g. `https://<app-domain>`) needs to call
 `POST /v1/chat/completions` and `GET /v1/models` on `https://<gateway-domain>` directly with
 `Authorization: Bearer sk-ng-...`.
 
