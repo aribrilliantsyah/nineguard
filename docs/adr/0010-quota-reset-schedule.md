@@ -1,6 +1,6 @@
 # 0010. Quota Reset Schedule: global default, per-key override, usage kept on change
 
-- Status: Accepted
+- Status: Accepted, amended by [0016](0016-manual-quota-reset.md) (manual Quota Reset floor inside running window)
 - Date: 2026-10-17
 - Amends: [0005](0005-token-quotas-utc-windows.md) Decision #2 (UTC Calendar Boundaries)
 

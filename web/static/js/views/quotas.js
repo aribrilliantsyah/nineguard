@@ -1,12 +1,13 @@
 // Quotas: every API key with its Key Quota or Model Quotas, usage and reset (ADR 0007).
 import { api } from '../api.js';
-import { h, icon, emptyState, fmtNum, debounce, skeletonRows } from '../ui.js';
+import { h, icon, emptyState, fmtNum, debounce, skeletonRows, menu } from '../ui.js';
 import { patchRoute, getRoute } from '../state.js';
 import { formatTokensCompact } from '../quotahelpers.js';
 import { barTone, formatResetIn, filterQuotaKeys, quotaFiltersFromParams, aggregateModelQuotas } from '../modelquotas.js';
 import { renderUpstreamQuotas } from './upstream_quotas.js';
 import { openGlobalScheduleDialog } from './globalschedule.js';
 import { nextResetText } from '../resetschedule.js';
+import { isAdminUser, resetLabel, resetTotalTooltip, openResetDialog, openHistoryDialog } from '../quotareset.js';
 
 const PERIOD_LABEL = { daily: 'daily', weekly: 'weekly', monthly: 'monthly', total: 'lifetime' };
 const REASON_LABEL = { removed: 'removed', disabled: 'disabled', no_access: 'no access' };
@@ -138,18 +139,39 @@ export function mount(root, initialParams) {
     return h('td', { class: 'muted', title: nextResetText(r.reset_at, tz) }, `in ${formatResetIn(r.reset_at)}`);
   }
 
-  function modelRow(r, tz) {
+  function usageCell(r) {
+    const rl = resetLabel(r);
+    return h('td', null,
+      `${formatTokensCompact(r.usage)} / ${formatTokensCompact(r.quota_limit)}`,
+      rl ? h('div', { class: 'muted qrow-reset-count', title: resetTotalTooltip(r) }, rl) : null);
+  }
+
+  function rowMenuBtn(label, items) {
+    if (!items.length) return null;
+    const stop = (e) => e.stopPropagation();
+    const btn = h('button', {
+      class: 'icon-btn sm', type: 'button', title: label, 'aria-label': label,
+      onclick: (e) => { e.stopPropagation(); menu(btn, items); },
+      onkeydown: stop,
+    }, icon('more'));
+    return btn;
+  }
+
+  function modelRow(k, r, tz) {
     const inactive = r.inactive;
+    const items = !inactive && isAdminUser()
+      ? [{ icon: 'refresh', text: 'Reset quota\u2026', onClick: () => openResetDialog(k, r, load) }]
+      : [];
     return h('tr', { class: inactive ? 'qrow-inactive' : '' },
       h('td', { style: { paddingLeft: '30px' } }, h('code', { style: { fontSize: '12px' } }, r.model_id), ' ',
         inactive ? h('span', { class: 'badge removed' }, REASON_LABEL[r.inactive_reason] || 'inactive')
           : r.status === 'exhausted' ? h('span', { class: 'badge err' }, 'exhausted') : null),
       h('td'),
-      h('td', null, inactive ? '' : `${formatTokensCompact(r.usage)} / ${formatTokensCompact(r.quota_limit)}`),
+      inactive ? h('td') : usageCell(r),
       h('td', null, inactive ? h('span', { class: 'muted' }, 'not enforced') : bar(r.status, r.percent)),
       h('td', { class: 'muted' }, PERIOD_LABEL[r.quota_period] || r.quota_period),
       inactive ? h('td') : resetCell(r, tz),
-      h('td'));
+      h('td', { class: 'qrow-actions' }, rowMenuBtn(`Quota actions for ${r.model_id}`, items)));
   }
 
   const keyTz = (k) => (k.effective_quota_reset_schedule ? k.effective_quota_reset_schedule.timezone : 'UTC');
@@ -180,6 +202,11 @@ export function mount(root, initialParams) {
     if (k.quota_mode === 'model') {
       const rows = k.model_quotas || [];
       const agg = aggregateModelQuotas(rows, data.warn_percent);
+      const menuItems = [
+        ...(isAdminUser() && agg.active > 0 ? [{ icon: 'refresh', text: 'Reset all quotas\u2026', onClick: () => openResetDialog(k, null, load) }] : []),
+        { icon: 'clock', text: 'History', onClick: () => openHistoryDialog(k) },
+      ];
+      actions.append(rowMenuBtn(`Quota actions for ${k.name}`, menuItems));
       const inactiveCount = rows.length - agg.active;
       const countText = `· ${agg.active} active` + (inactiveCount ? `, ${inactiveCount} off` : '');
       // The head is the key's combined allowance; per-model bars live in the breakdown. A model
@@ -209,13 +236,18 @@ export function mount(root, initialParams) {
         h('td', { class: 'muted' }, agg.period === 'mixed' ? 'mixed' : (PERIOD_LABEL[agg.period] || agg.period)),
         agg.resetAt ? resetCell({ reset_at: agg.resetAt }, keyTz(k)) : h('td'),
         actions);
-      return [head, ...(open ? rows.map((r) => modelRow(r, keyTz(k))) : [])];
+      return [head, ...(open ? rows.map((r) => modelRow(k, r, keyTz(k))) : [])];
     }
     const q = k.key_quota;
+    const keyMenuItems = [
+      ...(isAdminUser() && q ? [{ icon: 'refresh', text: 'Reset quota\u2026', onClick: () => openResetDialog(k, q, load) }] : []),
+      { icon: 'clock', text: 'History', onClick: () => openHistoryDialog(k) },
+    ];
+    actions.append(rowMenuBtn(`Quota actions for ${k.name}`, keyMenuItems));
     return [h('tr', null,
       h('td', null, name, disabled),
       h('td', null, h('span', { class: 'badge' }, 'key')),
-      h('td', null, q ? `${formatTokensCompact(q.usage)} / ${formatTokensCompact(q.quota_limit)}` : h('span', { class: 'muted' }, 'unlimited')),
+      q ? usageCell(q) : h('td', null, h('span', { class: 'muted' }, 'unlimited')),
       h('td', null, q ? bar(q.status, q.percent) : ''),
       h('td', { class: 'muted' }, q ? (PERIOD_LABEL[q.quota_period] || q.quota_period) : ''),
       q ? resetCell(q, keyTz(k)) : h('td'),

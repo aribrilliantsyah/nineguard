@@ -111,6 +111,8 @@ Jadwal global kosong secara bawaan, jadi key yang sudah ada tidak berubah perila
 
 **Penyimpanan:** `api_keys.quota_reset_schedule` (JSON, NULL berarti mengikuti jadwal global), `api_keys.quota_window_pins` (JSON), dan baris `settings` bernama `quota_reset_schedule` untuk jadwal global.
 
+**Manual Quota Reset (Reset Floor):** Admin dapat melakukan **Quota Reset** untuk satu baris Key Quota atau Model Quota di tengah jendela berjalan (ADR 0016). Setiap reset disimpan secara append-only di tabel `quota_resets` (`reset_at`), dan kueri pemakaian (`GetQuotaUsage`, `GetModelQuotaUsage`, `GetModelUsageSince`) menggunakan batas bawah efektif `MAX(awal_jendela, reset_at_terakhir)` untuk baris terkait. Tanggal reset berikutnya dan data log/laporan historis tidak berubah. Pemegang key juga dapat mengajukan **Quota Reset Request** melalui portal (`quota_reset_requests`, maksimal 1 pending per key dan baris yang sudah habis) untuk disetujui atau ditolak admin.
+
 **Pesan 429** menampilkan jam reset dalam timezone jadwal efektif key (mis. `at 14:00 WIB`), atau `UTC` bila memakai bawaan. `Retry-After` dalam detik sampai reset berikutnya, atau sampai akhir Transitional Window.
 
 ### 3.2 Telemetri Diagnostik Penggunaan (Usage Diagnostics)

@@ -14,8 +14,10 @@ import (
 func GetModelQuotaUsage(d *db.DB, keyID, modelID, period string, rule ResetRule, now time.Time) (int64, time.Time, error) {
 	start, resetAt := CalcQuotaWindow(period, rule, now)
 	var n int64
-	err := d.QueryRow(`SELECT COALESCE(SUM(total_tokens),0) FROM traffic_logs WHERE api_key_id = ? AND model_id = ? AND timestamp >= ?`,
-		keyID, modelID, start.Format(timeutil.SQLiteLayout)).Scan(&n)
+	err := d.QueryRow(`SELECT COALESCE(SUM(total_tokens),0) FROM traffic_logs
+		WHERE api_key_id = ? AND model_id = ?
+		  AND timestamp >= MAX(?, COALESCE((SELECT MAX(reset_at) FROM quota_resets WHERE api_key_id = ? AND scope = 'model' AND model_id = lower(?)), ''))`,
+		keyID, modelID, start.UTC().Format(timeutil.SQLiteLayout), keyID, modelID).Scan(&n)
 	if err != nil {
 		return 0, resetAt, fmt.Errorf("query model quota usage: %w", err)
 	}
@@ -32,9 +34,17 @@ func (m *Manager) GetModelQuotaUsage(keyID, modelID, period string, rule ResetRu
 // GetModelUsageSince sums tokens per model_id since start (keys lowercased).
 // One query per key and window, however many Model Quotas the key has.
 func GetModelUsageSince(d *db.DB, keyID string, start time.Time) (map[string]int64, error) {
-	rows, err := d.Query(`SELECT model_id, COALESCE(SUM(total_tokens),0) FROM traffic_logs
-		WHERE api_key_id = ? AND model_id IS NOT NULL AND timestamp >= ? GROUP BY model_id`,
-		keyID, start.UTC().Format(timeutil.SQLiteLayout)) // stored timestamps are UTC
+	rows, err := d.Query(`SELECT t.model_id, COALESCE(SUM(t.total_tokens),0) FROM traffic_logs t
+		LEFT JOIN (
+			SELECT model_id AS mid, MAX(reset_at) AS floor
+			FROM quota_resets
+			WHERE api_key_id = ? AND scope = 'model'
+			GROUP BY model_id
+		) f ON f.mid = lower(t.model_id)
+		WHERE t.api_key_id = ? AND t.model_id IS NOT NULL AND t.timestamp >= ?
+		  AND (f.floor IS NULL OR t.timestamp >= f.floor)
+		GROUP BY t.model_id`,
+		keyID, keyID, start.UTC().Format(timeutil.SQLiteLayout)) // stored timestamps are UTC
 	if err != nil {
 		return nil, err
 	}

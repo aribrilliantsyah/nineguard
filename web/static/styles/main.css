@@ -2749,3 +2749,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .pt-num.tone-ok { color: var(--ok); font-weight: 700; }
 .pt-num.tone-warn { color: var(--lvt-warn); font-weight: 700; }
 .pt-num.tone-err { color: var(--danger); font-weight: 700; }
+
+/* quota reset: sidebar badge, row count label, card actions, history dialog */
+.side-link .side-badge { height: 17px; padding: 0 6px; font-size: 10.5px; font-weight: 600; }
+.qrow-reset-count { font-size: 11px; margin-top: 2px; }
+.qr-card-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.qr-req-note { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+.qr-history-body { max-height: 60vh; overflow: auto; }
+.qr-history-note { max-width: 220px; overflow-wrap: anywhere; }

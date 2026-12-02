@@ -302,6 +302,45 @@ func (d *DB) migrate() error {
 	_, _ = d.Exec("ALTER TABLE api_keys ADD COLUMN quota_reset_schedule TEXT")
 	_, _ = d.Exec("ALTER TABLE api_keys ADD COLUMN quota_window_pins TEXT")
 
+	// Manual quota resets and reset requests (ADR 0016).
+	if _, err := d.Exec(`
+		CREATE TABLE IF NOT EXISTS quota_resets (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			api_key_id    TEXT    NOT NULL,
+			scope         TEXT    NOT NULL,
+			model_id      TEXT    NOT NULL DEFAULT '',
+			quota_period  TEXT    NOT NULL,
+			quota_limit   INTEGER NOT NULL,
+			usage_before  INTEGER NOT NULL,
+			reset_at      TEXT    NOT NULL,
+			reset_by      TEXT    NOT NULL,
+			request_id    INTEGER,
+			note          TEXT    NOT NULL DEFAULT ''
+		);
+		CREATE INDEX IF NOT EXISTS idx_quota_resets_key ON quota_resets(api_key_id, scope, model_id, reset_at);
+
+		CREATE TABLE IF NOT EXISTS quota_reset_requests (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			api_key_id    TEXT    NOT NULL,
+			scope         TEXT    NOT NULL,
+			model_id      TEXT    NOT NULL DEFAULT '',
+			quota_period  TEXT    NOT NULL,
+			window_end    TEXT    NOT NULL,
+			usage_at      INTEGER NOT NULL,
+			quota_limit   INTEGER NOT NULL,
+			note          TEXT    NOT NULL DEFAULT '',
+			status        TEXT    NOT NULL,
+			reason        TEXT    NOT NULL DEFAULT '',
+			created_at    TEXT    NOT NULL,
+			decided_at    TEXT,
+			decided_by    TEXT
+		);
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_qrr_one_pending
+			ON quota_reset_requests(api_key_id, scope, model_id) WHERE status = 'pending';
+	`); err != nil {
+		return fmt.Errorf("create quota reset tables: %w", err)
+	}
+
 	// Upstream quotas (ADR 0009)
 	_, _ = d.Exec("ALTER TABLE providers ADD COLUMN quota_type TEXT DEFAULT 'disabled'")
 	_, _ = d.Exec("ALTER TABLE providers ADD COLUMN quota_auth_secret TEXT DEFAULT ''")

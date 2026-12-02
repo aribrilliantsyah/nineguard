@@ -72,29 +72,43 @@ type MergedPoolQuota struct {
 	ObservationState string `json:"observation_state,omitempty"`
 }
 
+// ResetRequestPublic is the key-holder-safe view of a Quota Reset Request (ADR 0016).
+type ResetRequestPublic struct {
+	ID        int64     `json:"id"`
+	Status    string    `json:"status"`
+	Reason    string    `json:"reason"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // ClientKeyBudget represents the calling key's own token budget in key mode.
 type ClientKeyBudget struct {
-	Mode      string     `json:"mode"`   // "key"
-	Limit     int64      `json:"limit"`
-	Used      int64      `json:"used"`
-	Remaining int64      `json:"remaining"`
-	Period    string     `json:"period"` // "daily", "weekly", "monthly", "total"
-	ResetAt   *time.Time `json:"reset_at,omitempty"`
-	Warning   bool       `json:"warning"`
+	Mode       string              `json:"mode"` // "key"
+	Limit      int64               `json:"limit"`
+	Used       int64               `json:"used"`
+	Remaining  int64               `json:"remaining"`
+	Period     string              `json:"period"` // "daily", "weekly", "monthly", "total"
+	ResetAt    *time.Time          `json:"reset_at,omitempty"`
+	Warning    bool                `json:"warning"`
+	ResetCount int                 `json:"reset_count"`
+	ResetTotal int                 `json:"reset_total"`
+	Request    *ResetRequestPublic `json:"request,omitempty"`
 }
 
 // ModelQuotaSummary represents the calling key's per-model token budget in model mode.
 // Inactive rows (model removed, disabled, or no longer allowed) are not enforced.
 type ModelQuotaSummary struct {
-	ModelID        string     `json:"model_id"`
-	Limit          int64      `json:"limit"`
-	Used           int64      `json:"used"`
-	Remaining      int64      `json:"remaining"`
-	Period         string     `json:"period"`
-	ResetAt        *time.Time `json:"reset_at,omitempty"`
-	Warning        bool       `json:"warning"`
-	Inactive       bool       `json:"inactive,omitempty"`
-	InactiveReason string     `json:"inactive_reason,omitempty"`
+	ModelID        string              `json:"model_id"`
+	Limit          int64               `json:"limit"`
+	Used           int64               `json:"used"`
+	Remaining      int64               `json:"remaining"`
+	Period         string              `json:"period"`
+	ResetAt        *time.Time          `json:"reset_at,omitempty"`
+	Warning        bool                `json:"warning"`
+	ResetCount     int                 `json:"reset_count"`
+	ResetTotal     int                 `json:"reset_total"`
+	Request        *ResetRequestPublic `json:"request,omitempty"`
+	Inactive       bool                `json:"inactive,omitempty"`
+	InactiveReason string              `json:"inactive_reason,omitempty"`
 }
 
 // UnifiedQuotaResponse is the response payload for GET /v1/quota and the chat command.

@@ -1,7 +1,7 @@
 # Manual Quota Reset and Quota Reset Requests
 
 - Date: 2026-12-02
-- Status: Draft
+- Status: Implemented
 - ADR: [0016](../../adr/0016-manual-quota-reset.md)
 
 ## Problem
@@ -16,6 +16,7 @@ When a key holder exhausts a Key Quota or a Model Quota (e.g. 180M tokens weekly
 - Every reset is recorded, manual or from a request. **Reset Count** = resets of that row in the current window, plus all-time.
 - No undo, no cap, no auto-approve, no outbound notifications (email/webhook), no chat command.
 - **Quota Reset Request** from the portal, only for an exhausted row, at most one pending per key and row. Approve = Quota Reset now, linked to the request. Reject with optional reason. A pending request whose window ended shows as expired and cannot be approved.
+- A direct reset of a row that has a pending request approves that request and links the reset to it.
 - Key holders see their own Reset Count and request status, never the admin's name.
 
 ## Data
@@ -91,7 +92,7 @@ Key holder (API key auth, handled in the proxy next to `GET /v1/quota`; covered 
 
 Existing responses gain fields:
 
-- `keys.ModelQuota` (used for Model Quotas and the Key Quota object of the Quotas overview): `reset_count` (this window), `reset_total`, `pending_request_id` (omitted when none).
+- `keys.ModelQuota` (used for Model Quotas and the Key Quota object of the Quotas overview): `reset_count` (this window), `reset_total`.
 - `/v1/quota` `ClientKeyBudget` and model rows: `reset_count`, `reset_total`, `request` (latest request of this row in the current window: `{id,status,reason,created_at}`, omitted when none).
 - `QuotaOverview.Summary`: `pending_requests`.
 

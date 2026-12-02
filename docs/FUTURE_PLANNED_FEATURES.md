@@ -85,6 +85,13 @@ Enforce daily, weekly, monthly, or lifetime token budgets per client API key wit
 - UI: Quotas page, dashboard "Quotas near limit" card (setting `quota_warn_percent`, default 80), Quota column in the keys table.
 - Follow-up: raw Requested Model is used by the access and disabled checks, so a bare name can bypass a disabled prefixed Model.
 
+### Extension: Manual Quota Reset & Reset Requests (see ADR-0016)
+
+- Admins can reset a Key Quota or individual Model Quota row (or all active rows of a key) inside the running Quota Window via append-only `quota_resets` records acting as a usage floor (`max(window_start, latest_reset_at)`).
+- Key holders can file a **Quota Reset Request** (`quota_reset_requests`) from the portal for exhausted rows; admins approve or reject from the dashboard.
+- Follow-ups (out of scope in ADR-0016): auto-approve rules and bonus/top-up token allowance.
+- Follow-ups (UI): pending badge on the mobile bottom nav; "Reset all" skipping rows with zero usage.
+
 ---
 
 ## 4. Token Burn Rate & Velocity Baselines

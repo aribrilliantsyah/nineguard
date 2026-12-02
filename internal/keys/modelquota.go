@@ -19,15 +19,17 @@ const (
 // read-only computed fields (usage, percent, status, reset, inactive state) in responses;
 // they are ignored on input.
 type ModelQuota struct {
-	ModelID        string  `json:"model_id"`
-	QuotaLimit     int64   `json:"quota_limit"`
-	QuotaPeriod    string  `json:"quota_period"`
-	Usage          int64   `json:"usage"`
-	Percent        int     `json:"percent"`
-	Status         string  `json:"status"`
-	ResetAt        *string `json:"reset_at"`
-	Inactive       bool    `json:"inactive"`
-	InactiveReason string  `json:"inactive_reason,omitempty"`
+	ModelID          string  `json:"model_id"`
+	QuotaLimit       int64   `json:"quota_limit"`
+	QuotaPeriod      string  `json:"quota_period"`
+	Usage            int64   `json:"usage"`
+	Percent          int     `json:"percent"`
+	Status           string  `json:"status"`
+	ResetAt          *string `json:"reset_at"`
+	ResetCount       int     `json:"reset_count"`
+	ResetTotal       int     `json:"reset_total"`
+	Inactive         bool    `json:"inactive"`
+	InactiveReason   string  `json:"inactive_reason,omitempty"`
 
 	// Set only on the Key Quota object of the quotas overview (ADR 0010): the key's own schedule
 	// (null = follows the global one), the one in effect, and where it comes from.
@@ -321,22 +323,29 @@ func resetAtString(period string, resetAt time.Time) *string {
 // AnnotateModelQuotas fills usage, percent, status, reset and inactive state on ki.ModelQuotas
 // in place. It runs one grouped usage query per distinct period of the key.
 func (m *Manager) AnnotateModelQuotas(ki *KeyInfo, warn int, now time.Time) {
+	if len(ki.ModelQuotas) == 0 {
+		return
+	}
+	resetTimes, _ := traffic.ResetTimes(m.db, ki.ID)
 	usageByPeriod := map[string]map[string]int64{}
 	for i := range ki.ModelQuotas {
 		mq := &ki.ModelQuotas[i]
+		start, resetAt := traffic.CalcQuotaWindow(mq.QuotaPeriod, ki.ResetRule, now)
 		usage, ok := usageByPeriod[mq.QuotaPeriod]
 		if !ok {
-			start, _ := traffic.CalcQuotaWindow(mq.QuotaPeriod, ki.ResetRule, now)
 			usage, _ = traffic.GetModelUsageSince(m.db, ki.ID, start)
 			if usage == nil {
 				usage = map[string]int64{}
 			}
 			usageByPeriod[mq.QuotaPeriod] = usage
 		}
-		_, resetAt := traffic.CalcQuotaWindow(mq.QuotaPeriod, ki.ResetRule, now)
 		mq.Usage = usage[strings.ToLower(mq.ModelID)]
 		mq.Percent = QuotaPercent(mq.Usage, mq.QuotaLimit)
 		mq.ResetAt = resetAtString(mq.QuotaPeriod, resetAt)
+		mq.ResetCount, mq.ResetTotal = traffic.CountResets(
+			resetTimes[traffic.ResetScopeID(traffic.ResetScopeModel, mq.ModelID)],
+			start,
+		)
 		mq.InactiveReason = m.InactiveReason(ki, mq.ModelID)
 		mq.Inactive = mq.InactiveReason != ""
 		if mq.Inactive {
