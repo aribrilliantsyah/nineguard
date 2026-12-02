@@ -175,6 +175,15 @@ The span between two consecutive resets of a Quota Period, within which usage is
 **Transitional Window**
 The single Quota Window that follows a change of an API Key's Effective Reset Schedule. It keeps the start of the window that was running, so usage already counted is kept, and ends at the first reset of the new schedule. It can be shorter or longer than a normal window. Changing a schedule never recounts or clears usage.
 
+**Quota Reset**
+A dashboard action that restarts counting for one Key Quota or Model Quota from the reset instant until the end of the running Quota Window. The next reset date does not move, and traffic and reports are unchanged. Every Quota Reset is recorded, whether done directly or by approving a Quota Reset Request.
+
+**Reset Count**
+How many Quota Resets a quota row received in the current Quota Window, with an all-time total alongside.
+
+**Quota Reset Request**
+A key holder's request, filed from the portal for an exhausted quota row, asking for a Quota Reset. At most one is pending per key and row; a dashboard user approves or rejects it, and it expires when its Quota Window ends.
+
 **Soft Post-Facto Enforcement**
 The mechanism where pre-flight checks block requests only when accumulated tokens already meet or exceed the quota. An admitted request is never truncated mid-flight; final token count is tallied on completion.
 
