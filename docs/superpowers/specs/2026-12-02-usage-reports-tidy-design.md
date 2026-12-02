@@ -1,7 +1,7 @@
 # Usage Reports Breakdown Tidy-up
 
 - Date: 2026-12-02
-- Status: Draft
+- Status: Implemented
 - Scope: web dashboard only (`Usage Reports` → per Client API Key and per AI Model breakdowns); no API, schema or enforcement changes.
 
 ## Problem
@@ -22,7 +22,7 @@ The breakdown list (one card per key or model, with Total Tokens, Est. Cost, Req
 ## Decisions
 
 - **One grid for header and rows.** `.report-grid` with `grid-template-columns: minmax(200px, 1fr) 170px 120px 110px 72px 100px 96px` (entity, tokens, cost, requests, latency, share, action), `column-gap: 12px`, used by the header and every card header row: 940px of content. Numeric cells right-aligned, `font-variant-numeric: tabular-nums`.
-- **Fit by container, not viewport.** The list wrapper is `container-type: inline-size`; below 940px of its own width the rows stack (see below). Measured content width: viewport − 334px with the 236px sidebar (1440 → 1106, 1280 → 946), viewport − 68px below 1100px where the sidebar hides (1024 → 956).
+- **Fit by container, not viewport.** The list wrapper is `container-type: inline-size`; below 978px of its own width the rows stack (940px grid + 36px row padding + 2px card border) (see below). Measured content width: viewport − 334px with the 236px sidebar (1440 → 1106, 1280 → 946, 1024 → 690, so it stacks there), viewport − 68px below 860px where the sidebar hides.
 - **Tokens cell**, three lines, no wrapping (`white-space: nowrap`):
   1. total, `fmtNum`, bold;
   2. `fresh · cache · out` in `fmtCompact`, colored fresh/cache/out, tooltip with full numbers (cache split into read and write);
@@ -36,7 +36,7 @@ The breakdown list (one card per key or model, with Total Tokens, Est. Cost, Req
 - **Accessibility:** the entity cell is a `<button class="breakdown-toggle" aria-expanded aria-controls>` (chevron + name + masked key); the detail panel has the matching `id`. Clicking elsewhere on the row still toggles for the mouse; `View Logs` stops propagation as today. `renderContent()` rebuilds the list, so after a toggle focus returns to the toggle with the same `data-toggle-id` (pattern of `toggleKey()` in `views/quotas.js`).
 - **Name badge** loses the `key` icon; the name is bold text, the masked key is muted `code`, `unlinked` badge unchanged.
 - **One row renderer** for keys and models: `renderBreakdownRow(item, { kind, id, name, sub, onLogs })`; inline styles in the breakdown move to classes in `main.css`.
-- **Below 940px of container width** the grid becomes two columns: entity spans the full width, metrics flow in pairs with their header label shown inline (`data-label` + `::before`), action full width. The list header is hidden as today.
+- **Below 978px of container width** the grid becomes two columns: entity spans the full width, metrics flow in pairs with their header label shown inline (`data-label` + `::before`), action full width. The list header is hidden as today.
 - Expanded sub-tables (models per key, keys per model) keep their layout; only number formatting (`fmtNum` everywhere) and the token colors change.
 
 ## Out of scope

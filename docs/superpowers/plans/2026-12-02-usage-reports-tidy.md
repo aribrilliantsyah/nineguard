@@ -14,7 +14,7 @@
 
 - Branch `feat/ui-usage-reports-tidy`; one squashed commit to `main`, scope `ui`.
 - Web only: no Go, API or schema change.
-- Grid: `grid-template-columns: minmax(200px, 1fr) 170px 120px 110px 72px 100px 96px`, `column-gap: 12px`; stack via `@container (max-width: 940px)` on the list wrapper (`container-type: inline-size`), not a viewport media query.
+- Grid: `grid-template-columns: minmax(200px, 1fr) 170px 120px 110px 72px 100px 96px`, `column-gap: 12px`; stack via `@container (max-width: 978px)` on the list wrapper (`container-type: inline-size`), not a viewport media query.
 - No table text under 11px. Token colors only via `--tok-fresh`, `--tok-cache`, `--tok-out`.
 - Lucide sprite icons only, no emoji. Keep CRLF; minimal diffs outside the breakdown.
 - Gates: `node --check` on edited JS, `node --test web/jstest/*.mjs`, `CGO_ENABLED=0 go build -tags server ./...`; rebuild and restart before the browser check.
@@ -61,7 +61,7 @@
 
 **Interfaces:**
 - Consumes: Task 1 helpers.
-- CSS classes: `.report-list` (wrapper, `container-type: inline-size`), `.report-grid` (header and row), `.rg-entity`, `.rg-num` (right-aligned, tabular), `.rg-sub` (11px muted line), `.rg-share`, `.rg-action`, `.breakdown-toggle` (button reset, focus ring via the existing `:focus-visible` style), `.tok-bar` with `.tok-bar-fresh|cache|out`, `.tok-fresh|cache|out`; vars `--tok-fresh|cache|out`. Under `@container (max-width: 940px)` cells show `data-label` via `.rg-num::before { content: attr(data-label) }`. Delete the replaced `.report-list-header .col-*` and `.breakdown-metrics .metric-col-*` rules.
+- CSS classes: `.report-list` (wrapper, `container-type: inline-size`), `.report-grid` (header and row), `.rg-entity`, `.rg-num` (right-aligned, tabular), `.rg-sub` (11px muted line), `.rg-share`, `.rg-action`, `.breakdown-toggle` (button reset, focus ring via the existing `:focus-visible` style), `.tok-bar` with `.tok-bar-fresh|cache|out`, `.tok-fresh|cache|out`; vars `--tok-fresh|cache|out`. Under `@container (max-width: 978px)` cells show `data-label` via `.rg-num::before { content: attr(data-label) }`. Delete the replaced `.report-list-header .col-*` and `.breakdown-metrics .metric-col-*` rules.
 - Produces (internal to `reports.js`):
   `renderBreakdownRow(item, { kind: 'keys'|'models', id, name, sub, badges, expanded, onToggle, onLogs, detail })` → card element; `renderTokenCell(item)`; `renderTokenBar(split)` replacing `renderRatioBar` in both breakdown rows and the expanded sub-tables.
 

@@ -166,3 +166,9 @@ Full design: `docs/superpowers/specs/2026-10-19-usage-diagnostics-cost-summary-d
 - **Phase 2, Estimated Cost** (`feat/estimated-cost`): LiteLLM price list (daily, embedded snapshot fallback) matched by normalized family, per-Model overrides; `cost_usd` at record time, admin re-price; Display Currency with Frankfurter (ECB) daily rate and manual override; cost visibility to key holders (global + per key, default on).
 - **Phase 3, Usage Summary** (`feat/usage-summary`): `/usage [7d|30d|all]` (default 30d, no longer an alias of `/quota`), `GET /v1/usage`, admin per-key panel (Overview/Models, heatmap); inferred Sessions (30 min gap); key's reset-schedule timezone; Upstream Usage from a parent NineGuard; book Usage Comparison.
 - **Phase 4, decision gate**: native `/v1/messages` support shipped (ADR 0014, `docs/superpowers/specs/2026-10-21-native-anthropic-messages-design.md`). A force-thinking Built-in Plugin remains undecided.
+
+---
+
+## 8. Dashboard UI Polish & Consistency Audits
+
+- **Follow-up**: UI audit (with screenshots and separate specs) of **Endpoints & Keys**, **Plugins**, **Dashboard**, and **Models** views, following the Usage Reports breakdown tidy-up (`docs/superpowers/specs/2026-12-02-usage-reports-tidy-design.md`).
