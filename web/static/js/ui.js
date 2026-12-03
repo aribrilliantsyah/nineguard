@@ -148,7 +148,9 @@ export function fmtCompact(n) {
   n = n || 0;
   if (n < 1000) return String(n);
   if (n < 1e6) return (n / 1e3).toFixed(n < 1e4 ? 1 : 0).replace(/\.0$/, '') + 'k';
-  return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (n < 1e9) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (n < 1e12) return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+  return (n / 1e12).toFixed(1).replace(/\.0$/, '') + 'T';
 }
 export function fmtBytes(b) {
   if (!b) return '0 B';

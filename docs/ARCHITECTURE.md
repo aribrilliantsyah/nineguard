@@ -21,6 +21,8 @@ NineGuard dirancang berdasarkan prinsip:
        │
        │ HTTP POST /v1/chat/completions (atau /v1/messages, /v1/responses)
        │ Header: Authorization: Bearer sk-ng-... (atau x-api-key: sk-ng-... untuk /v1/messages, ADR 0014)
+       ├── CORS Opt-in (/v1, /v1/*, /v1beta/*; jika NINEGUARD_CORS_ORIGINS diisi)
+       │     └── Preflight OPTIONS dari origin terdaftar ──► 204 (sebelum auth/proxy)
        ▼
 [2. NineGuard Security Interceptor]
        │
@@ -108,6 +110,8 @@ Jadwal global kosong secara bawaan, jadi key yang sudah ada tidak berubah perila
 **Mengubah jadwal tidak menghitung ulang pemakaian.** Saat jadwal efektif sebuah key berubah (edit jadwal key, edit jadwal global, atau menghapus override), jendela yang sedang berjalan disimpan sebagai **Transitional Window**: awalnya tetap, dan berakhir di reset pertama dari jadwal baru. Setelah itu jendela kembali dihitung normal. Satu jendela itu bisa lebih pendek atau lebih panjang dari biasanya. Ini disimpan di kolom `api_keys.quota_window_pins` (JSON per periode, berisi `start` dan `until`) dan kedaluwarsa sendiri, tanpa job pembersih. Contoh: reset bulanan tanggal 1 diganti ke tanggal 20 pada 17 Okt, maka jendela menjadi 1 Okt sampai 20 Okt, lalu 20 Okt sampai 20 Nov. Pemakaian 4,1M tetap 4,1M, sehingga key yang sedang diblokir tidak terbuka dan key yang aman tidak mendadak terblokir.
 
 **Penyimpanan:** `api_keys.quota_reset_schedule` (JSON, NULL berarti mengikuti jadwal global), `api_keys.quota_window_pins` (JSON), dan baris `settings` bernama `quota_reset_schedule` untuk jadwal global.
+
+**Manual Quota Reset (Reset Floor):** Admin dapat melakukan **Quota Reset** untuk satu baris Key Quota atau Model Quota di tengah jendela berjalan (ADR 0016). Setiap reset disimpan secara append-only di tabel `quota_resets` (`reset_at`), dan kueri pemakaian (`GetQuotaUsage`, `GetModelQuotaUsage`, `GetModelUsageSince`) menggunakan batas bawah efektif `MAX(awal_jendela, reset_at_terakhir)` untuk baris terkait. Tanggal reset berikutnya dan data log/laporan historis tidak berubah. Pemegang key juga dapat mengajukan **Quota Reset Request** melalui portal (`quota_reset_requests`, maksimal 1 pending per key dan baris yang sudah habis) untuk disetujui atau ditolak admin.
 
 **Pesan 429** menampilkan jam reset dalam timezone jadwal efektif key (mis. `at 14:00 WIB`), atau `UTC` bila memakai bawaan. `Retry-After` dalam detik sampai reset berikutnya, atau sampai akhir Transitional Window.
 

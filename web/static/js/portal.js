@@ -9,6 +9,7 @@ import {
   maskKey,
   buildHeaders,
   budgetSummary,
+  requestState,
   periodWord,
   activitySentence,
   adaptDailyTokens
@@ -36,8 +37,9 @@ let modelFilter = '';
 let showAllModels = false;
 const expandedPools = new Set();
 
-async function fetchJSON(url, key) {
-  const resp = await fetch(url, { headers: { ...buildHeaders(key), 'Accept': 'application/json' } });
+async function fetchJSON(url, key, opts = {}) {
+  const headers = { ...buildHeaders(key), 'Accept': 'application/json', ...(opts.headers || {}) };
+  const resp = await fetch(url, { ...opts, headers });
   if (resp.status === 401) throw new Error('UNAUTHORIZED');
 
   const text = await resp.text();
@@ -262,6 +264,94 @@ function resetLine(resetAt, period) {
   return `Resets in ${formatResetIn(resetAt)}, on ${day} at ${fmtClock(ms)} (${tzLabel()}).`;
 }
 
+function resetCountLabel(row) {
+  const n = row?.reset_count || 0;
+  return n > 0 ? `Reset ${n}\u00d7 this period` : '';
+}
+
+function renderResetRequestControl(scope, modelId, row) {
+  const st = requestState(row);
+  if (st === 'none') return null;
+
+  const wrap = h('div', { style: { flexBasis: '100%', marginTop: '6px' } });
+
+  if (st === 'pending') {
+    wrap.append(h('span', { class: 'pt-sub' }, 'Reset requested \u00b7 waiting for admin'));
+    return wrap;
+  }
+
+  if (st === 'rejected') {
+    const reason = (row.request?.reason || '').trim();
+    wrap.append(h('p', { class: 'pt-sub', style: { marginBottom: '6px', color: 'var(--danger)' } },
+      reason ? `Request declined: ${reason}` : 'Request declined'));
+  }
+
+  const openBtn = h('button', { class: 'btn btn-sm', type: 'button' }, 'Request reset');
+  const noteInput = h('input', {
+    class: 'input',
+    type: 'text',
+    maxlength: '500',
+    placeholder: 'Optional note (max 500 chars)',
+    'aria-label': 'Reset request note',
+    style: { flex: '1 1 180px' }
+  });
+  const sendBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'submit' }, 'Send request');
+  const cancelBtn = h('button', { class: 'btn btn-sm', type: 'button' }, 'Cancel');
+  const errBox = h('p', { class: 'note err', role: 'alert', hidden: true, style: { marginTop: '4px' } });
+
+  const form = h('form', {
+    hidden: true,
+    style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginTop: '4px' },
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const note = noteInput.value.trim();
+      if (note.length > 500) {
+        errBox.textContent = 'Note must be 500 characters or fewer.';
+        errBox.hidden = false;
+        return;
+      }
+      sendBtn.disabled = true;
+      cancelBtn.disabled = true;
+      errBox.hidden = true;
+      try {
+        await fetchJSON('/v1/quota/reset-requests', activeKey, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scope, model_id: modelId || '', note })
+        });
+        toast('Reset request sent.', 'ok');
+        await loadPortalData();
+      } catch (err) {
+        if (err.message === 'UNAUTHORIZED') {
+          clearStoredPortalKey();
+          activeKey = '';
+          toast('This key was revoked or disabled. Enter a current key.', 'error');
+          render();
+          return;
+        }
+        errBox.textContent = err.message || 'Could not send reset request.';
+        errBox.hidden = false;
+        sendBtn.disabled = false;
+        cancelBtn.disabled = false;
+      }
+    }
+  }, noteInput, sendBtn, cancelBtn);
+
+  openBtn.addEventListener('click', () => {
+    openBtn.hidden = true;
+    form.hidden = false;
+    noteInput.focus();
+  });
+  cancelBtn.addEventListener('click', () => {
+    form.hidden = true;
+    openBtn.hidden = false;
+    errBox.hidden = true;
+  });
+
+  wrap.append(openBtn, form, errBox);
+  return wrap;
+}
+
 function renderBudget() {
   const b = budgetSummary(quotaData);
   const section = h('section', { class: 'pt-panel pt-budget' });
@@ -286,6 +376,8 @@ function renderBudget() {
     const headline = b.left <= 0
       ? `Budget used up. New requests are blocked until it resets.`
       : `${formatTokensCompact(b.left)} tokens left of your ${formatTokensCompact(b.limit)} ${word} budget.`;
+    const rcLabel = resetCountLabel(b);
+    const reqCtrl = renderResetRequestControl('key', '', b);
     section.append(
       h('h2', { class: 'pt-status' }, headline),
       meter(b.pct, b.tone, `${Math.round(b.pct)}% of ${word} budget used`),
@@ -293,7 +385,9 @@ function renderBudget() {
         h('span', null, `${fmtNum(b.used)} used`),
         h('span', null, `${Math.round(b.pct)}%`)
       ),
-      h('p', { class: 'pt-sub' }, resetLine(b.resetAt, b.period))
+      h('p', { class: 'pt-sub' }, resetLine(b.resetAt, b.period)),
+      ...(rcLabel ? [h('p', { class: 'pt-fine' }, rcLabel)] : []),
+      ...(reqCtrl ? [reqCtrl] : [])
     );
     return section;
   }
@@ -318,17 +412,23 @@ function renderBudget() {
     ),
     h('p', { class: 'pt-sub' }, warnLine || 'Each model has its own limit; a used-up model is blocked while the others keep working.'),
     h('h3', { class: 'pt-mq-title' }, 'Per model'),
-    h('ul', { class: 'pt-mq' }, ...b.rows.map((r) => h('li', { class: r.tone },
-      h('div', { class: 'pt-mq-head' },
-        h('span', { class: 'pt-mono', title: r.modelId }, r.modelId),
-        h('span', { class: 'pt-num' }, `${formatTokensCompact(r.used)} / ${formatTokensCompact(r.limit)}`)
-      ),
-      meter(r.pct, r.tone, `${r.modelId}: ${Math.round(r.pct)}% used`),
-      h('div', { class: 'pt-mq-foot' },
-        h('span', null, `${periodWord(r.period)} budget`),
-        h('span', null, r.resetAt ? `resets in ${formatResetIn(r.resetAt)}` : (r.period === 'total' ? 'does not reset' : ''))
-      )
-    ))),
+    h('ul', { class: 'pt-mq' }, ...b.rows.map((r) => {
+      const rcLabel = resetCountLabel(r);
+      const footLeft = rcLabel ? `${periodWord(r.period)} budget \u00b7 ${rcLabel}` : `${periodWord(r.period)} budget`;
+      const reqCtrl = renderResetRequestControl('model', r.modelId, r);
+      return h('li', { class: r.tone },
+        h('div', { class: 'pt-mq-head' },
+          h('span', { class: 'pt-mono', title: r.modelId }, r.modelId),
+          h('span', { class: 'pt-num' }, `${formatTokensCompact(r.used)} / ${formatTokensCompact(r.limit)}`)
+        ),
+        meter(r.pct, r.tone, `${r.modelId}: ${Math.round(r.pct)}% used`),
+        h('div', { class: 'pt-mq-foot', style: reqCtrl ? { flexWrap: 'wrap' } : undefined },
+          h('span', null, footLeft),
+          h('span', null, r.resetAt ? `resets in ${formatResetIn(r.resetAt)}` : (r.period === 'total' ? 'does not reset' : '')),
+          ...(reqCtrl ? [reqCtrl] : [])
+        )
+      );
+    })),
     ...[inactiveNote(b.inactive)].filter(Boolean)
   );
   return section;

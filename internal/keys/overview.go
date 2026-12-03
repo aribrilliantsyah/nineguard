@@ -9,10 +9,11 @@ import (
 )
 
 type OverviewSummary struct {
-	KeysWithQuota int `json:"keys_with_quota"`
-	ModelQuotas   int `json:"model_quotas"`
-	NearLimit     int `json:"near_limit"`
-	Exhausted     int `json:"exhausted"`
+	KeysWithQuota   int `json:"keys_with_quota"`
+	ModelQuotas     int `json:"model_quotas"`
+	NearLimit       int `json:"near_limit"`
+	Exhausted       int `json:"exhausted"`
+	PendingRequests int `json:"pending_requests"`
 }
 
 // OverviewKey is one API Key on the Quotas page. KeyQuota is set for key-mode keys that
@@ -96,10 +97,14 @@ func (m *Manager) QuotaOverview(warn int, now time.Time) (*QuotaOverview, error)
 			})
 		} else if ki.QuotaLimit > 0 && ki.QuotaPeriod != "" && ki.QuotaPeriod != "none" {
 			usage, resetAt, _ := traffic.GetQuotaUsage(m.db, ki.ID, ki.QuotaPeriod, ki.ResetRule, now)
+			start, _ := traffic.CalcQuotaWindow(ki.QuotaPeriod, ki.ResetRule, now)
+			resetTimes, _ := traffic.ResetTimes(m.db, ki.ID)
+			resetCount, resetTotal := traffic.CountResets(resetTimes[traffic.ResetScopeKey], start)
 			kq := ModelQuota{
 				QuotaLimit: ki.QuotaLimit, QuotaPeriod: ki.QuotaPeriod, Usage: usage,
 				Percent: QuotaPercent(usage, ki.QuotaLimit), Status: QuotaStatus(usage, ki.QuotaLimit, warn),
-				ResetAt: resetAtString(ki.QuotaPeriod, resetAt),
+				ResetAt:    resetAtString(ki.QuotaPeriod, resetAt),
+				ResetCount: resetCount, ResetTotal: resetTotal,
 
 				ResetSchedule: ki.ResetSchedule, EffectiveResetSchedule: ki.EffectiveResetSchedule, ResetScheduleSource: ki.ResetScheduleSource,
 			}

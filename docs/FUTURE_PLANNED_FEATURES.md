@@ -85,6 +85,13 @@ Enforce daily, weekly, monthly, or lifetime token budgets per client API key wit
 - UI: Quotas page, dashboard "Quotas near limit" card (setting `quota_warn_percent`, default 80), Quota column in the keys table.
 - Follow-up: raw Requested Model is used by the access and disabled checks, so a bare name can bypass a disabled prefixed Model.
 
+### Extension: Manual Quota Reset & Reset Requests (see ADR-0016)
+
+- Admins can reset a Key Quota or individual Model Quota row (or all active rows of a key) inside the running Quota Window via append-only `quota_resets` records acting as a usage floor (`max(window_start, latest_reset_at)`).
+- Key holders can file a **Quota Reset Request** (`quota_reset_requests`) from the portal for exhausted rows; admins approve or reject from the dashboard.
+- Follow-ups (out of scope in ADR-0016): auto-approve rules and bonus/top-up token allowance.
+- Follow-ups (UI): pending badge on the mobile bottom nav; "Reset all" skipping rows with zero usage.
+
 ---
 
 ## 4. Token Burn Rate & Velocity Baselines
@@ -166,3 +173,9 @@ Full design: `docs/superpowers/specs/2026-10-19-usage-diagnostics-cost-summary-d
 - **Phase 2, Estimated Cost** (`feat/estimated-cost`): LiteLLM price list (daily, embedded snapshot fallback) matched by normalized family, per-Model overrides; `cost_usd` at record time, admin re-price; Display Currency with Frankfurter (ECB) daily rate and manual override; cost visibility to key holders (global + per key, default on).
 - **Phase 3, Usage Summary** (`feat/usage-summary`): `/usage [7d|30d|all]` (default 30d, no longer an alias of `/quota`), `GET /v1/usage`, admin per-key panel (Overview/Models, heatmap); inferred Sessions (30 min gap); key's reset-schedule timezone; Upstream Usage from a parent NineGuard; book Usage Comparison.
 - **Phase 4, decision gate**: native `/v1/messages` support shipped (ADR 0014, `docs/superpowers/specs/2026-10-21-native-anthropic-messages-design.md`). A force-thinking Built-in Plugin remains undecided.
+
+---
+
+## 8. Dashboard UI Polish & Consistency Audits
+
+- **Follow-up**: UI audit (with screenshots and separate specs) of **Endpoints & Keys**, **Plugins**, **Dashboard**, and **Models** views, following the Usage Reports breakdown tidy-up (`docs/superpowers/specs/2026-12-02-usage-reports-tidy-design.md`).

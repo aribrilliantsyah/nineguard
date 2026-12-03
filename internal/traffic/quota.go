@@ -246,9 +246,11 @@ func GetQuotaUsage(d *db.DB, apiKeyID string, period string, rule ResetRule, now
 	start, resetAt := CalcQuotaWindow(period, rule, now)
 	startStr := start.UTC().Format(timeutil.SQLiteLayout)
 
-	query := `SELECT COALESCE(SUM(total_tokens), 0) FROM traffic_logs WHERE api_key_id = ? AND timestamp >= ?`
+	query := `SELECT COALESCE(SUM(total_tokens), 0) FROM traffic_logs
+		WHERE api_key_id = ?
+		  AND timestamp >= MAX(?, COALESCE((SELECT MAX(reset_at) FROM quota_resets WHERE api_key_id = ? AND scope = 'key' AND model_id = ''), ''))`
 	var consumed int64
-	err := d.QueryRow(query, apiKeyID, startStr).Scan(&consumed)
+	err := d.QueryRow(query, apiKeyID, startStr, apiKeyID).Scan(&consumed)
 	if err != nil && err != sql.ErrNoRows {
 		return 0, resetAt, fmt.Errorf("query quota usage: %w", err)
 	}

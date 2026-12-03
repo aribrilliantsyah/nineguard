@@ -18,6 +18,7 @@ import (
 
 	"nineguard/internal/auth"
 	"nineguard/internal/config"
+	"nineguard/internal/cors"
 	"nineguard/internal/db"
 	"nineguard/internal/handler"
 	"nineguard/internal/keys"
@@ -360,6 +361,11 @@ func main() {
 	mux.HandleFunc("GET /api/v1/keys/{id}/usage", h.GetKeyUsage)
 	mux.HandleFunc("GET /api/v1/keys/{id}", h.GetKey)
 	mux.HandleFunc("GET /api/v1/quotas", h.GetQuotas)
+	mux.HandleFunc("POST /api/v1/keys/{id}/quota-resets", h.ResetKeyQuota)
+	mux.HandleFunc("GET /api/v1/keys/{id}/quota-resets", h.ListKeyQuotaResets)
+	mux.HandleFunc("GET /api/v1/quota-reset-requests", h.ListResetRequests)
+	mux.HandleFunc("POST /api/v1/quota-reset-requests/{id}/approve", h.ApproveResetRequest)
+	mux.HandleFunc("POST /api/v1/quota-reset-requests/{id}/reject", h.RejectResetRequest)
 	mux.HandleFunc("POST /api/v1/quotas/reset-preview", h.PreviewQuotaReset)
 	mux.HandleFunc("GET /api/v1/settings/quota-reset-schedule", h.GetGlobalResetSchedule)
 	mux.HandleFunc("POST /api/v1/settings/quota-reset-schedule", h.SetGlobalResetSchedule)
@@ -425,7 +431,7 @@ func main() {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	finalHandler := authMgr.RequireAuthMiddleware(rootHandler)
+	finalHandler := cors.Middleware(cfg.CORSOrigins)(authMgr.RequireAuthMiddleware(rootHandler))
 
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,

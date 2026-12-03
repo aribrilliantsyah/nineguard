@@ -280,6 +280,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 2.1b Handle POST /v1/quota/reset-requests: Key holder requests a reset for an exhausted row
+	if r.Method == http.MethodPost && (r.URL.Path == "/v1/quota/reset-requests" || r.URL.Path == "/quota/reset-requests") {
+		p.handleCreateResetRequest(w, r, keyInfo)
+		return
+	}
+
 	// 2.2 Handle GET /v1/usage: Client token and cost usage summary
 	if r.Method == http.MethodGet && (r.URL.Path == "/v1/usage" || r.URL.Path == "/usage") {
 		p.handleGetUsage(w, r, keyInfo, maskedKey, keyName, clientIP, start)
@@ -1040,6 +1046,15 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 	// 1. Client key budget (Key mode vs Model mode)
 	if keyInfo != nil {
 		resp.KeyName = keyInfo.Name
+		var resetTimes map[string][]time.Time
+		if p.traffic != nil {
+			resetTimes, _ = p.traffic.ResetTimes(keyInfo.ID)
+		}
+		var latestReqs map[string]keys.QuotaResetRequest
+		if p.keys != nil {
+			latestReqs, _ = p.keys.LatestResetRequests(keyInfo.ID, now)
+		}
+
 		if !keyInfo.EnforcesModelQuotas() {
 			if keyInfo.QuotaLimit > 0 && keyInfo.QuotaPeriod != "" && keyInfo.QuotaPeriod != "none" && p.traffic != nil {
 				consumed, resetAt, err := p.traffic.GetQuotaUsage(keyInfo.ID, keyInfo.QuotaPeriod, keyInfo.ResetRule, now)
@@ -1052,14 +1067,23 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 					if !resetAt.IsZero() {
 						resetTime = &resetAt
 					}
+					start, _ := traffic.CalcQuotaWindow(keyInfo.QuotaPeriod, keyInfo.ResetRule, now)
+					resetCount, resetTotal := traffic.CountResets(resetTimes[traffic.ResetScopeKey], start)
+					var pubReq *upstream.ResetRequestPublic
+					if req, ok := latestReqs[traffic.ResetScopeKey]; ok {
+						pubReq = toPublicResetRequest(req)
+					}
 					resp.KeyQuota = &upstream.ClientKeyBudget{
-						Mode:      "key",
-						Limit:     keyInfo.QuotaLimit,
-						Used:      consumed,
-						Remaining: rem,
-						Period:    keyInfo.QuotaPeriod,
-						ResetAt:   resetTime,
-						Warning:   consumed >= int64(float64(keyInfo.QuotaLimit)*0.8),
+						Mode:       "key",
+						Limit:      keyInfo.QuotaLimit,
+						Used:       consumed,
+						Remaining:  rem,
+						Period:     keyInfo.QuotaPeriod,
+						ResetAt:    resetTime,
+						Warning:    consumed >= int64(float64(keyInfo.QuotaLimit)*0.8),
+						ResetCount: resetCount,
+						ResetTotal: resetTotal,
+						Request:    pubReq,
 					}
 				}
 			}
@@ -1081,6 +1105,13 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 						if p.keys != nil {
 							reason = p.keys.InactiveReason(keyInfo, mq.ModelID)
 						}
+						start, _ := traffic.CalcQuotaWindow(mq.QuotaPeriod, keyInfo.ResetRule, now)
+						scopeID := traffic.ResetScopeID(traffic.ResetScopeModel, mq.ModelID)
+						resetCount, resetTotal := traffic.CountResets(resetTimes[scopeID], start)
+						var pubReq *upstream.ResetRequestPublic
+						if req, ok := latestReqs[scopeID]; ok {
+							pubReq = toPublicResetRequest(req)
+						}
 						resp.ModelQuotas = append(resp.ModelQuotas, upstream.ModelQuotaSummary{
 							ModelID:        mq.ModelID,
 							Limit:          mq.QuotaLimit,
@@ -1089,6 +1120,9 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 							Period:         mq.QuotaPeriod,
 							ResetAt:        resetTime,
 							Warning:        reason == "" && consumed >= int64(float64(mq.QuotaLimit)*0.8),
+							ResetCount:     resetCount,
+							ResetTotal:     resetTotal,
+							Request:        pubReq,
 							Inactive:       reason != "",
 							InactiveReason: reason,
 						})
@@ -1255,5 +1289,62 @@ func (p *Proxy) handleGetUsage(w http.ResponseWriter, r *http.Request, keyInfo *
 			Level:        "INFO",
 		})
 	}
+}
+
+const maxResetRequestBodyBytes = 4096
+
+func toPublicResetRequest(r keys.QuotaResetRequest) *upstream.ResetRequestPublic {
+	return &upstream.ResetRequestPublic{
+		ID:        r.ID,
+		Status:    r.Status,
+		Reason:    r.Reason,
+		CreatedAt: r.CreatedAt,
+	}
+}
+
+func (p *Proxy) handleCreateResetRequest(w http.ResponseWriter, r *http.Request, keyInfo *keys.KeyInfo) {
+	if p.keys == nil || keyInfo == nil {
+		writeProxyError(w, r, http.StatusInternalServerError, "api_error", "internal_error", "Keys manager not available", "")
+		return
+	}
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxResetRequestBodyBytes))
+	if err != nil {
+		writeProxyError(w, r, http.StatusBadRequest, "invalid_request_error", "invalid_request", "Invalid or oversized request body", "")
+		return
+	}
+	var body struct {
+		Scope   string `json:"scope"`
+		ModelID string `json:"model_id"`
+		Note    string `json:"note"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		writeProxyError(w, r, http.StatusBadRequest, "invalid_request_error", "invalid_request", "Invalid JSON request body", "")
+		return
+	}
+
+	req, err := p.keys.CreateResetRequest(keyInfo.ID, body.Scope, body.ModelID, body.Note, time.Now())
+	if err != nil {
+		switch {
+		case errors.Is(err, keys.ErrNotExhausted):
+			writeProxyError(w, r, http.StatusConflict, "invalid_request_error", "not_exhausted", "Quota row is not exhausted", "")
+		case errors.Is(err, keys.ErrAlreadyPending):
+			writeProxyError(w, r, http.StatusConflict, "invalid_request_error", "already_pending", "A reset request for this quota row is already pending", "")
+		case errors.Is(err, keys.ErrNoQuotaRow):
+			writeProxyError(w, r, http.StatusBadRequest, "invalid_request_error", "no_such_quota_row", "No matching quota row", "")
+		case errors.Is(err, keys.ErrNoteTooLong):
+			writeProxyError(w, r, http.StatusBadRequest, "invalid_request_error", "note_too_long", err.Error(), "")
+		default:
+			slog.Error("failed to create quota reset request", "key", keyInfo.ID, "error", err)
+			writeProxyError(w, r, http.StatusInternalServerError, "api_error", "internal_error", "Failed to create reset request", "")
+		}
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"request": toPublicResetRequest(*req),
+	})
 }
 

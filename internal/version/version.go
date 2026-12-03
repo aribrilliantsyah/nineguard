@@ -1,6 +1,6 @@
 package version
 
 var (
-	Version = "v1.5.18"
+	Version = "v1.6.1"
 	Commit  = "dev"
 )
