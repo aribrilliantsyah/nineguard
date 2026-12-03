@@ -831,7 +831,7 @@ export function mount(root) {
                   h('th', { class: 'num', style: { minWidth: '100px' } },
                     h('span', { class: 'tok-out' }, 'Output')
                   ),
-                  h('th', { style: { width: '90px' } }, 'Fresh · Cache · Out'),
+                  h('th', { style: { width: '110px', whiteSpace: 'nowrap' } }, 'Fresh · Cache · Out'),
                   h('th', { class: 'num' }, 'Total Tokens'),
                   h('th', { class: 'num', style: { minWidth: '95px' } }, 'Est. Cost'),
                   h('th', { style: { minWidth: '100px' } }, 'Key Share')
@@ -948,7 +948,7 @@ export function mount(root) {
                   h('th', { class: 'num', style: { minWidth: '100px' } },
                     h('span', { class: 'tok-out' }, 'Output')
                   ),
-                  h('th', { style: { width: '90px' } }, 'Fresh · Cache · Out'),
+                  h('th', { style: { width: '110px', whiteSpace: 'nowrap' } }, 'Fresh · Cache · Out'),
                   h('th', { class: 'num' }, 'Total Tokens'),
                   h('th', { class: 'num', style: { minWidth: '95px' } }, 'Est. Cost'),
                   h('th', { style: { minWidth: '100px' } }, 'Model Share')

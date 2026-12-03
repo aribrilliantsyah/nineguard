@@ -1672,7 +1672,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: grid;
   grid-template-columns: minmax(200px, 1fr) 170px 120px 110px 72px 100px 96px;
   column-gap: 12px;
-  align-items: center;
+  align-items: start;
 }
 .report-list-header {
   padding: 8px 18px;
@@ -1703,6 +1703,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .breakdown-card.is-expanded .breakdown-header {
   background: var(--hover);
   border-bottom: 1px solid var(--border);
+}
+/* .report-grid top-aligns cells (1 to 3 lines each) so every primary value sits on one line;
+   in rows the name and the action stay vertically centred. */
+.breakdown-header > .rg-entity,
+.breakdown-header > .rg-action {
+  align-self: center;
 }
 .rg-entity {
   min-width: 0;
@@ -1773,6 +1779,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   gap: 4px;
   white-space: nowrap;
   font-size: 11px;
+  line-height: 1.35;
   margin-top: 2px;
   margin-bottom: 4px;
 }
@@ -1793,9 +1800,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   min-width: 0;
 }
 .rg-share-val {
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  /* Same height as the token split line above the token bar, so both bars line up. */
+  margin-bottom: calc(2px + 11px * 1.35 + 4px);
 }
 .rg-share-track {
   width: 100%;
@@ -1851,6 +1860,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .breakdown-header .rg-action {
     grid-column: 1 / -1;
     justify-content: flex-start;
+  }
+  .breakdown-header .rg-share-val {
+    margin-bottom: 4px;
   }
 }
 
