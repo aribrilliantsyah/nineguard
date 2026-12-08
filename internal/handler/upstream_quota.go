@@ -282,7 +282,7 @@ func (h *Handler) SyncAllUpstreamQuotas(ctx context.Context, force bool) int {
 	return syncedCount
 }
 
-// ConsumeUpstreamReset triggers spending an upstream reset grant/credit on 9router.
+// ConsumeUpstreamReset spends one upstream reset: a 9router credit or a Claude OAuth reset grant.
 func (h *Handler) ConsumeUpstreamReset(w http.ResponseWriter, r *http.Request) {
 	if h.providers == nil {
 		jsonError(w, http.StatusBadRequest, "Providers manager not available")

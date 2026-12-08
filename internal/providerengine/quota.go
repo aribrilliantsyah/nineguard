@@ -82,7 +82,8 @@ func parseQuotaSignals(family string, signals map[string]string, observed, now t
 	return rows
 }
 
-// SDKQuotas reads passive observations only. It never invokes inference, OAuth refresh, or another gateway.
+// SDKQuotas reads passive observations; it never invokes inference, OAuth refresh, or another
+// gateway. Claude reset grants come from a background-refreshed cache (claude_reset.go).
 func (e *Engine) SDKQuotas(ctx context.Context, p providers.Provider, now time.Time) (*upstream.ProviderQuotaResult, error) {
 	result := &upstream.ProviderQuotaResult{ProviderID: p.ID, ProviderName: p.Name, QuotaType: "sdk", Source: "sdk", Status: "ok", ObservationState: "waiting", Connections: []upstream.ConnectionQuota{}}
 	if p.Backend != "cliproxy" || (p.Family != "claude" && p.Family != "codex") {
@@ -118,6 +119,10 @@ func (e *Engine) SDKQuotas(ctx context.Context, p providers.Provider, now time.T
 				if state != nil && state.Quota.ObservedAt.After(a.Quota.ObservedAt) {
 					connection.Buckets = append(connection.Buckets, parseQuotaSignals(p.Family, state.Quota.Signals, state.Quota.ObservedAt, now, model)...)
 				}
+			}
+			if p.Family == "claude" && account.Status == "connected" {
+				g := e.cachedClaudeGrants(account.ID)
+				connection.ResetCredits, connection.NextGrantID, connection.ResetExpiresAt = g.Available, g.NextGrantID, g.ExpiresAt
 			}
 		}
 		sort.Slice(connection.Buckets, func(i, j int) bool {
