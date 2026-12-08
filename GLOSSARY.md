@@ -212,4 +212,12 @@ The cryptographic layer protecting reversible upstream credentials (`api_key`, `
 **Master Encryption Key**
 The 32-byte secret key used to encrypt and decrypt stored credentials. Sourced from the `NINEGUARD_ENCRYPTION_KEY` environment variable if present, or automatically generated and stored in a restricted key file (`data/.master.key`, mode `0600`).
 
+## Database Maintenance
+
+**Period Backup**
+A downloadable SQLite copy holding all configuration (keys, providers, models, plugins, settings, users) plus the traffic, recorded payloads and system logs of one chosen month, year, or inclusive date range on the viewer's calendar. Login sessions are left out; secrets stay vault-encrypted, so a restore needs the same Master Encryption Key.
+
+**Retention Prune**
+Deleting old Traffic Explorer or Log Explorer history, keeping the last month, then compacting the file. Traffic also keeps every row an active daily, weekly or monthly Quota Window still counts, so a prune never lowers current quota usage; lifetime (`total`) quota usage does drop. Log Explorer can also be cleared completely; Traffic Explorer cannot.
+
 

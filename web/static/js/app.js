@@ -15,12 +15,13 @@ import * as profile from './views/profile.js';
 import * as users from './views/users.js';
 import * as quotas from './views/quotas.js';
 import * as about from './views/about.js';
+import * as database from './views/database.js';
 
 const APP = 'NineGuard';
-const VIEWS = { dashboard, providers, endpoints, quotas, plugins, reports, models, traffic, logs, profile, users, about };
+const VIEWS = { dashboard, providers, endpoints, quotas, plugins, reports, models, traffic, logs, database, profile, users, about };
 
 // Sidebar menu, top to bottom. Groups without a title render as plain links.
-// auth: only with authentication enabled; admin: only for administrators.
+// auth: only with authentication enabled; admin: only for administrators; manage: admins or auth off.
 const NAV = [
   { id: 'main', links: [{ view: 'dashboard', label: 'Dashboard', icon: 'overview', keywords: 'home overview' }] },
   { id: 'gateway', title: 'Gateway', links: [
@@ -32,6 +33,7 @@ const NAV = [
     { view: 'traffic', label: 'Traffic Explorer', icon: 'clock', keywords: 'traffic requests telemetry tokens latency usage' },
     { view: 'logs', label: 'Log Explorer', icon: 'logs', keywords: 'logs server system gateway stdout error debug kibana elk' },
     { view: 'reports', label: 'Usage Reports', icon: 'activity', keywords: 'reports usage breakdown tokens consumers keys models attribution analytics' },
+    { view: 'database', label: 'Database', icon: 'layers', keywords: 'database backup restore clean prune vacuum retention storage size sqlite', manage: true },
   ]},
   {
     id: 'account', title: 'Account', auth: true, links: [
@@ -55,7 +57,9 @@ const rootEl = document.documentElement;
 const viewRoot = $('view');
 const collapsed = new Set(load('nineguard_groups', []));
 const isAdmin = () => store.authEnabled && store.role === 'admin';
-const visible = (item) => (!item.auth || store.authEnabled) && (!item.admin || isAdmin());
+// manage: administrators, or everyone when authentication is off (the server then acts as admin).
+const canManage = () => !store.authEnabled || store.role === 'admin';
+const visible = (item) => (!item.auth || store.authEnabled) && (!item.admin || isAdmin()) && (!item.manage || canManage());
 const pages = () => NAV.filter(visible).flatMap((g) => g.links.filter(visible));
 let current = null;
 

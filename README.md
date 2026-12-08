@@ -131,12 +131,26 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **Usage Reports & Breakdown** | Audit "who is consuming what" with preset timeframes (Today, 7D, 30D, Month, Last Month) and Custom Date Ranges. |
 | **Traffic Explorer** | High-density real-time request logs with key name, model ID, HTTP status filters, and live tail mode. |
 | **System Log & Audit Explorer** | Monitor internal gateway runtime logs, SQLite rotation, component source filters, and security RBAC audits. |
+| **Database Backup & Cleanup** | Administrators download a SQLite backup for a month, year, or date range, and shrink the database by clearing Traffic Explorer and Log Explorer history older than a month (or all logs). Active quota windows are never cut short. |
 | **Interactive TUI & System Tray** | Terminal user interface with live logs and background controls, plus system tray support on Windows/macOS/Linux. |
 | **Agent Setup Guides** | Ready-to-copy setup instructions for Cursor IDE, Cline, Continue.dev, Pi Agent, Claude Code, Anthropic SDK (Python/TypeScript), Python, Node.js, and cURL. |
 
 ---
 
 ## Installation & Running
+
+### Quick Install / Update (Linux server, systemd)
+
+One command installs NineGuard as a `nineguard` systemd service on port **20129**; rerun the same command to update to the latest `main`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aribrilliantsyah/nineguard/main/scripts/install.sh | sudo bash
+```
+
+- Builds the headless server binary from source (installs a private Go toolchain under `/opt/nineguard/go` when the system Go is too old) and only stops the running service after the build succeeds.
+- Settings: `/etc/nineguard/nineguard.env` (kept across updates). Data: `/var/lib/nineguard` (database, master key). Each update first copies the database to `/var/lib/nineguard/backups` (newest 5 kept).
+- Options: `--port N` (also changes the port of an existing install), `--ref <branch|tag|commit>`, `--repo <git URL>`, e.g. `curl -fsSL …/install.sh | sudo bash -s -- --port 9090`.
+- Logs: `journalctl -u nineguard -f`.
 
 ### Option 1: Using Go Binary (Linux & macOS)
 

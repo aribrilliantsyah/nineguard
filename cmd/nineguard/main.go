@@ -21,6 +21,7 @@ import (
 	"nineguard/internal/db"
 	"nineguard/internal/handler"
 	"nineguard/internal/keys"
+	"nineguard/internal/maintenance"
 	"nineguard/internal/models"
 	"nineguard/internal/plugins"
 	"nineguard/internal/pricing"
@@ -169,6 +170,7 @@ func main() {
 	instanceID := database.GetInstanceID()
 	revProxy.SetInstanceID(instanceID)
 	h.SetInstanceID(instanceID)
+	h.SetMaintenance(maintenance.NewManager(database))
 	// Key allow lists skip Removed Models, so refresh them after each sync (ADR 0006).
 	modelsMgr.SetOnSynced(keysMgr.ReloadGroupCache)
 
@@ -348,6 +350,10 @@ func main() {
 	mux.HandleFunc("GET /api/v1/logs/volume", h.GetSystemLogVolume)
 	mux.HandleFunc("GET /api/v1/logs/export", h.ExportSystemLogs)
 	mux.HandleFunc("GET /api/v1/logs/sources", h.GetSystemLogSources)
+
+	mux.HandleFunc("GET /api/v1/database/stats", h.GetDatabaseStats)
+	mux.HandleFunc("GET /api/v1/database/backup", h.BackupDatabase)
+	mux.HandleFunc("POST /api/v1/database/prune", h.PruneDatabase)
 
 	mux.HandleFunc("GET /api/v1/keys", h.ListKeys)
 	mux.HandleFunc("POST /api/v1/keys", h.CreateKey)

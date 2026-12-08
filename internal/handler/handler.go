@@ -15,6 +15,7 @@ import (
 
 	"nineguard/internal/auth"
 	"nineguard/internal/keys"
+	"nineguard/internal/maintenance"
 	"nineguard/internal/models"
 	"nineguard/internal/plugins"
 	"nineguard/internal/pricing"
@@ -42,6 +43,7 @@ type Handler struct {
 	syncReset    chan struct{}
 	routerTarget string
 	limiter      *RateLimiter
+	maintenance  *maintenance.Manager
 }
 
 func (h *Handler) SetRateLimiter(l *RateLimiter) {
