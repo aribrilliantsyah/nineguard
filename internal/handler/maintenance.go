@@ -158,8 +158,11 @@ func (h *Handler) PruneDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("database prune failed", "target", body.Target, "error", err)
-		jsonError(w, http.StatusInternalServerError, "Failed to clean up the database")
+		jsonError(w, http.StatusInternalServerError, "Failed to clean up the database: "+err.Error())
 		return
+	}
+	if res.CompactError != "" {
+		slog.Warn("database prune deleted rows but could not compact the file", "target", body.Target, "error", res.CompactError)
 	}
 	scope := "all"
 	if !cutoff.IsZero() {

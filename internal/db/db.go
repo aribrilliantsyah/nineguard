@@ -21,6 +21,12 @@ func InitDB(dbPath string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
 		return nil, fmt.Errorf("failed to create db directory: %w", err)
 	}
+	// SQLite writes VACUUM and large-sort temp files to SQLITE_TMPDIR, else TMPDIR, else
+	// /var/tmp or /tmp, which are often small (RAM-backed) on servers; a VACUUM there fails
+	// with "database or disk is full". Keep them on the data disk unless the operator chose a dir.
+	if os.Getenv("SQLITE_TMPDIR") == "" && dbPath != ":memory:" {
+		_ = os.Setenv("SQLITE_TMPDIR", filepath.Dir(dbPath))
+	}
 
 	conn, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {

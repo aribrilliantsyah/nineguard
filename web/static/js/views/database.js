@@ -120,7 +120,8 @@ export function mount(root) {
           try {
             const r = await api.post('/database/prune', payload, { timeout: PRUNE_TIMEOUT });
             const n = r.traffic_deleted + r.logs_deleted;
-            toast(`Deleted ${fmtNum(n)} rows · ${fmtBytes(r.size_before)} → ${fmtBytes(r.size_after)}`);
+            if (r.compact_error) toast(`Deleted ${fmtNum(n)} rows, but the file could not be compacted: ${r.compact_error}`, 'error');
+            else toast(`Deleted ${fmtNum(n)} rows · ${fmtBytes(r.size_before)} → ${fmtBytes(r.size_after)}`);
             load();
           } catch (e) {
             toast(e.message, 'error');

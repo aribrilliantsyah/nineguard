@@ -98,11 +98,12 @@ func normalizeTS(v string) string {
 
 // PruneResult reports what a prune or clear removed.
 type PruneResult struct {
-	TrafficDeleted  int64 `json:"traffic_deleted"`
-	PayloadsDeleted int64 `json:"payloads_deleted"`
-	LogsDeleted     int64 `json:"logs_deleted"`
-	SizeBefore      int64 `json:"size_before"`
-	SizeAfter       int64 `json:"size_after"`
+	TrafficDeleted  int64  `json:"traffic_deleted"`
+	PayloadsDeleted int64  `json:"payloads_deleted"`
+	LogsDeleted     int64  `json:"logs_deleted"`
+	SizeBefore      int64  `json:"size_before"`
+	SizeAfter       int64  `json:"size_after"`
+	CompactError    string `json:"compact_error,omitempty"` // rows were deleted but the file was not shrunk
 }
 
 // PruneTraffic deletes traffic rows (and their payloads) older than cutoff.
@@ -144,7 +145,9 @@ func (m *Manager) PruneLogs(cutoff time.Time) (PruneResult, error) {
 	})
 }
 
-// prune runs del in one transaction, then VACUUMs so the file actually shrinks.
+// prune runs del in one transaction, then VACUUMs so the file actually shrinks. The delete is
+// committed before VACUUM, so a failed VACUUM (no disk room for the rewrite) is reported in
+// CompactError rather than as a failed prune; the freed pages are reused by new rows.
 func (m *Manager) prune(del func(*sql.Tx, *PruneResult) error) (PruneResult, error) {
 	var r PruneResult
 	var err error
@@ -163,7 +166,7 @@ func (m *Manager) prune(del func(*sql.Tx, *PruneResult) error) (PruneResult, err
 		return r, err
 	}
 	if _, err := m.db.Exec("VACUUM"); err != nil {
-		return r, fmt.Errorf("vacuum: %w", err)
+		r.CompactError = err.Error()
 	}
 	_, _ = m.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	r.SizeAfter, err = m.fileSize()
