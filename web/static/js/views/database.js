@@ -11,27 +11,39 @@ const when = (s) => (s ? fmtDateTime(tsMs(s)) : '—');
 export function mount(root) {
   let alive = true;
   const body = h('div');
+  const refreshBtn = h('button', { class: 'btn', type: 'button', onclick: () => load() }, icon('refresh'), 'Refresh');
   root.append(h('div', { class: 'page' },
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Database'), h('p', null, 'Back up by period and clean up Traffic Explorer and Log Explorer history')),
-      h('div', { class: 'page-actions' }, h('button', { class: 'btn', type: 'button', onclick: load }, icon('refresh'), 'Refresh'))),
+      h('div', { class: 'page-actions' }, refreshBtn)),
     body));
+
+  // Shimmer placeholders shaped like the four cards while stats load.
+  const skeleton = () => [
+    h('div', { class: 'grid grid-2e' }, [1, 2].map(() => h('div', { class: 'card skel', style: { height: '170px' } }))),
+    h('div', { class: 'grid grid-2e mt' }, [1, 2].map(() => h('div', { class: 'card skel', style: { height: '300px' } }))),
+  ];
 
   const card = (title, sub, ...content) => h('div', { class: 'card' },
     h('div', { class: 'card-head' }, h('div', null, h('h2', null, title), sub ? h('p', { class: 'card-sub' }, sub) : null)), ...content);
   const kv = (items) => h('dl', { class: 'kv' }, items.map(([k, v]) => [h('dt', null, k), h('dd', null, v)]).flat());
 
-  async function load() {
+  // initial=true shows the shimmer; a refresh keeps the current cards and only marks the button busy.
+  async function load(initial = false) {
     if (store.authEnabled && store.role !== 'admin') {
       body.replaceChildren(emptyState('lock', 'Access Denied', 'Only administrators can manage the database.'));
       return;
     }
+    if (initial || !body.childElementCount) body.replaceChildren(...skeleton());
+    refreshBtn.disabled = true;
     let d;
     try {
       d = await api.get('/database/stats');
     } catch (e) {
       if (alive) body.replaceChildren(emptyState('alert', 'Could not load database stats', e.message));
       return;
+    } finally {
+      refreshBtn.disabled = false;
     }
     if (alive) render(d);
   }
@@ -78,6 +90,7 @@ export function mount(root) {
     const btn = h('button', { class: 'btn btn-primary', type: 'button' }, icon('download'), 'Download backup');
     btn.addEventListener('click', async () => {
       btn.disabled = true;
+      btn.replaceChildren(icon('clock'), 'Preparing backup…');
       try {
         await api.download('/database/backup', { scope: scope.value, month: month.value, year: year.value, from: from.value, to: to.value });
         toast('Backup downloaded');
@@ -85,6 +98,7 @@ export function mount(root) {
         toast(e.message, 'error');
       } finally {
         btn.disabled = false;
+        btn.replaceChildren(icon('download'), 'Download backup');
       }
     });
     return card('Backup', 'SQLite file with all settings, keys and providers, plus traffic and logs of the chosen period',

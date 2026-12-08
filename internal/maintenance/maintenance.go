@@ -3,9 +3,11 @@
 package maintenance
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"nineguard/internal/db"
@@ -19,6 +21,21 @@ type Manager struct {
 }
 
 func NewManager(d *db.DB) *Manager { return &Manager{db: d} }
+
+// TempDir creates a scratch directory next to the database file. /tmp is often a small
+// RAM-backed tmpfs (or private to the service), so backups are built on the data disk.
+func (m *Manager) TempDir() (string, error) {
+	var seq int
+	var name, file string
+	if err := m.db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &file); err != nil {
+		return "", err
+	}
+	base := ""
+	if file != "" {
+		base = filepath.Dir(file)
+	}
+	return os.MkdirTemp(base, ".nineguard-backup-")
+}
 
 // TableStats describes one log table.
 type TableStats struct {
@@ -162,33 +179,103 @@ func (m *Manager) fileSize() (int64, error) {
 	return pages * size, err
 }
 
-// Backup writes a standalone SQLite copy to dst (which must not exist): every configuration
-// table in full, and traffic, payloads and system logs only for [from, to).
-// Login sessions are dropped so the file never carries live session tokens.
+// Backup writes a standalone SQLite file to dst (which must not exist): every configuration
+// table in full, and traffic, payloads and system logs only for [from, to). Only the chosen rows
+// are copied, so a backup of one month never needs room for the whole database.
+// Login sessions are left out so the file never carries live session tokens.
 func (m *Manager) Backup(dst string, from, to time.Time) error {
-	if _, err := m.db.Exec("VACUUM INTO ?", dst); err != nil {
-		return fmt.Errorf("snapshot: %w", err)
+	ctx := context.Background()
+	// One connection for schema read, ATTACH, copy and DETACH: ATTACH is per connection.
+	conn, err := m.db.Conn(ctx)
+	if err != nil {
+		return err
 	}
-	b, err := sql.Open("sqlite", dst)
+	defer conn.Close()
+
+	type object struct{ typ, name, sql string }
+	var objects []object
+	rows, err := conn.QueryContext(ctx, `SELECT type, name, sql FROM sqlite_master
+		WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND type IN ('table', 'index', 'trigger', 'view')
+		ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, rowid`)
+	if err != nil {
+		return fmt.Errorf("read schema: %w", err)
+	}
+	for rows.Next() {
+		var o object
+		if err := rows.Scan(&o.typ, &o.name, &o.sql); err != nil {
+			rows.Close()
+			return err
+		}
+		objects = append(objects, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Tables only first; indexes after the copy so inserts stay fast.
+	if err := execInFile(dst, objects, func(o object) bool { return o.typ == "table" }, func(o object) string { return o.sql }); err != nil {
+		return fmt.Errorf("create backup schema: %w", err)
+	}
+
+	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS bk", dst); err != nil {
+		return fmt.Errorf("attach backup: %w", err)
+	}
+	copyErr := func() error {
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		f, t := from.UTC().Format(tsLayout), to.UTC().Format(tsLayout)
+		for _, o := range objects {
+			if o.typ != "table" || o.name == "sessions" {
+				continue
+			}
+			q := fmt.Sprintf(`INSERT INTO bk.%[1]q SELECT * FROM main.%[1]q`, o.name)
+			var args []any
+			switch o.name {
+			case "traffic_logs", "system_logs":
+				q += " WHERE timestamp >= datetime(?) AND timestamp < datetime(?)"
+				args = []any{f, t}
+			case "traffic_payloads":
+				q += ` WHERE traffic_id IN (SELECT id FROM main.traffic_logs WHERE timestamp >= datetime(?) AND timestamp < datetime(?))`
+				args = []any{f, t}
+			}
+			if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+				return fmt.Errorf("copy %s: %w", o.name, err)
+			}
+		}
+		return tx.Commit()
+	}()
+	if _, err := conn.ExecContext(ctx, "DETACH DATABASE bk"); err != nil && copyErr == nil {
+		copyErr = fmt.Errorf("detach backup: %w", err)
+	}
+	if copyErr != nil {
+		return copyErr
+	}
+
+	if err := execInFile(dst, objects, func(o object) bool { return o.typ != "table" }, func(o object) string { return o.sql }); err != nil {
+		return fmt.Errorf("create backup indexes: %w", err)
+	}
+	return nil
+}
+
+// execInFile runs the SQL of the selected objects against the SQLite file at path.
+func execInFile[T any](path string, objects []T, keep func(T) bool, sqlOf func(T) string) error {
+	b, err := sql.Open("sqlite", path)
 	if err != nil {
 		return err
 	}
 	defer b.Close()
 	b.SetMaxOpenConns(1)
-	f, t := from.UTC().Format(tsLayout), to.UTC().Format(tsLayout)
-	stmts := []string{
-		"DELETE FROM traffic_logs WHERE timestamp < datetime(?1) OR timestamp >= datetime(?2)",
-		"DELETE FROM system_logs WHERE timestamp < datetime(?1) OR timestamp >= datetime(?2)",
-		"DELETE FROM traffic_payloads WHERE traffic_id NOT IN (SELECT id FROM traffic_logs)",
-		"DELETE FROM sessions",
-	}
-	for _, s := range stmts {
-		if _, err := b.Exec(s, f, t); err != nil {
-			return fmt.Errorf("filter backup: %w", err)
+	for _, o := range objects {
+		if !keep(o) {
+			continue
 		}
-	}
-	if _, err := b.Exec("VACUUM"); err != nil {
-		return fmt.Errorf("compact backup: %w", err)
+		if _, err := b.Exec(sqlOf(o)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

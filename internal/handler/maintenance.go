@@ -87,9 +87,10 @@ func (h *Handler) BackupDatabase(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	dir, err := os.MkdirTemp("", "nineguard-backup-")
+	dir, err := h.maintenance.TempDir()
 	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to prepare backup")
+		slog.Error("database backup temp dir failed", "error", err)
+		jsonError(w, http.StatusInternalServerError, "Failed to prepare backup: "+err.Error())
 		return
 	}
 	defer os.RemoveAll(dir)
@@ -97,7 +98,7 @@ func (h *Handler) BackupDatabase(w http.ResponseWriter, r *http.Request) {
 	defer maintenance.RemoveBackup(path)
 	if err := h.maintenance.Backup(path, p.Start, p.End); err != nil {
 		slog.Error("database backup failed", "error", err)
-		jsonError(w, http.StatusInternalServerError, "Failed to create backup")
+		jsonError(w, http.StatusInternalServerError, "Failed to create backup: "+err.Error())
 		return
 	}
 	f, err := os.Open(path)
