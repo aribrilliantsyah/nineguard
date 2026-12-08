@@ -622,26 +622,18 @@ export function mount(root) {
   function renderListHeader(group) {
     return h('div', { class: 'report-list-header mt-sm' },
       h('div', { class: 'col-entity' }, group === 'keys' ? 'Client API Key' : 'AI Model'),
-      h('div', { class: 'breakdown-metrics' },
-        h('div', { class: 'metric-col-tokens', style: { textAlign: 'right' } },
-          h('span', null, 'Total Tokens'),
-          h('div', { class: 'sub-hdr' }, '↓ Fresh · Cache · ↑ Out')
-        ),
-        h('div', { class: 'metric-col-cost', style: { textAlign: 'right', minWidth: '85px' } },
-          h('span', null, 'Est. Cost')
-        ),
-        h('div', { class: 'metric-col-requests', style: { textAlign: 'right' } },
-          h('span', null, 'Requests'),
-          h('div', { class: 'sub-hdr' }, '✓ OK · ✕ Blk')
-        ),
-        h('div', { class: 'metric-col-latency', style: { textAlign: 'right' } },
-          h('span', null, 'Avg Latency')
-        ),
-        h('div', { class: 'metric-col-share', style: { textAlign: 'left' } },
-          h('span', null, 'System Share')
-        )
+      h('div', { class: 'metric-col-tokens' },
+        h('span', null, 'Total Tokens'),
+        h('div', { class: 'sub-hdr' }, '↓ Fresh · Cache · ↑ Out')
       ),
-      h('div', { style: { width: '85px', textAlign: 'right' } }, 'Action')
+      h('div', { class: 'metric-col-cost' }, h('span', null, 'Est. Cost')),
+      h('div', { class: 'metric-col-requests' },
+        h('span', null, 'Requests'),
+        h('div', { class: 'sub-hdr' }, '✓ OK · ✕ Blk')
+      ),
+      h('div', { class: 'metric-col-latency' }, h('span', null, 'Avg Latency')),
+      h('div', { class: 'metric-col-share' }, h('span', null, 'System Share')),
+      h('div', { class: 'col-action' }, 'Action')
     );
   }
 
@@ -671,18 +663,7 @@ export function mount(root) {
 
       const itemCard = h('div', { class: 'breakdown-card', style: { marginBottom: '10px', overflow: 'hidden' } },
         h('div', {
-          class: 'breakdown-header',
-          style: {
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '12px 18px',
-            cursor: 'pointer',
-            background: isExpanded ? 'var(--hover)' : 'var(--panel)',
-            borderBottom: isExpanded ? '1px solid var(--border)' : 'none',
-            gap: '12px'
-          },
+          class: `breakdown-header${isExpanded ? ' expanded' : ''}`,
           onclick: () => {
             if (isExpanded) expandedKeys.delete(cardId);
             else expandedKeys.add(cardId);
@@ -690,19 +671,19 @@ export function mount(root) {
           }
         },
           // Left: Key Identity
-          h('div', { class: 'col-entity', style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+          h('div', { class: 'col-entity' },
             chevron,
-            h('span', { class: 'badge', style: { background: 'var(--hover)', fontWeight: 'bold', fontSize: '12.5px', padding: '4px 8px' } },
+            h('span', { class: 'badge entity-name', title: k.key_name, style: { background: 'var(--hover)', fontWeight: 'bold', fontSize: '12.5px', padding: '4px 8px' } },
               icon('key'), ' ', k.key_name
             ),
             k.unlinked ? h('span', { class: 'badge muted', style: { fontSize: '10.5px' }, title: 'Traffic from a deleted key, or recorded before keys were linked by ID. Grouped by the key name at the time of the request.' }, 'unlinked') : null,
-            h('code', { class: 'muted', style: { fontSize: '12px' } }, k.key)
+            h('code', { class: 'muted entity-sub', title: k.key, style: { fontSize: '12px' } }, k.key)
           ),
 
           // Middle: Metrics Columns
-          h('div', { class: 'breakdown-metrics', style: { fontSize: '12px' } },
+          h('div', { class: 'breakdown-metrics' },
             // Tokens Column
-            h('div', { class: 'metric-col-tokens', style: { textAlign: 'right' } },
+            h('div', { class: 'metric-col-tokens' },
               h('div', { style: { fontSize: '14px', fontWeight: 'bold' } }, fmtNum(k.total_tokens)),
               h('div', { style: { fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' } },
                 h('span', { class: 'tok-in', title: `Fresh Input: ${fmtNum(freshK)} tokens` }, `↓ ${fmtCompact(freshK)}`),
@@ -714,12 +695,12 @@ export function mount(root) {
               renderRatioBar(k.prompt_tokens, k.completion_tokens)
             ),
             // Cost Column
-            h('div', { class: 'metric-col-cost', style: { textAlign: 'right', minWidth: '85px' } },
+            h('div', { class: 'metric-col-cost' },
               h('div', { style: { fontSize: '13px', fontWeight: 'bold' } }, formatCost(k.estimated_cost_usd, costSettings.effective_currency, costSettings.effective_rate, k.unpriced_requests)),
               h('div', { class: 'muted', style: { fontSize: '11px' } }, 'est. list')
             ),
             // Requests Column
-            h('div', { class: 'metric-col-requests', style: { textAlign: 'right' } },
+            h('div', { class: 'metric-col-requests' },
               h('div', { style: { fontSize: '14px', fontWeight: 'bold' } },
                 fmtNum(k.total_requests),
                 h('small', { class: 'muted', style: { fontSize: '11px', fontWeight: 'normal', marginLeft: '3px' } }, 'reqs')
@@ -732,7 +713,7 @@ export function mount(root) {
               )
             ),
             // Latency Column
-            h('div', { class: 'metric-col-latency', style: { textAlign: 'right' } },
+            h('div', { class: 'metric-col-latency' },
               h('div', { style: { fontSize: '13px', fontWeight: '600' } }, fmtDur(k.avg_duration_ms)),
               h('div', { class: 'muted', style: { fontSize: '11px' } }, 'avg lat')
             ),
@@ -749,7 +730,7 @@ export function mount(root) {
           ),
 
           // Right: Action button
-          h('div', { style: { width: '85px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' } },
+          h('div', { class: 'col-action' },
             h('button', {
               class: 'btn btn-sm',
               type: 'button',
@@ -863,18 +844,7 @@ export function mount(root) {
 
       const itemCard = h('div', { class: 'breakdown-card', style: { marginBottom: '10px', overflow: 'hidden' } },
         h('div', {
-          class: 'breakdown-header',
-          style: {
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '12px 18px',
-            cursor: 'pointer',
-            background: isExpanded ? 'var(--hover)' : 'var(--panel)',
-            borderBottom: isExpanded ? '1px solid var(--border)' : 'none',
-            gap: '12px'
-          },
+          class: `breakdown-header${isExpanded ? ' expanded' : ''}`,
           onclick: () => {
             if (isExpanded) expandedModels.delete(m.model);
             else expandedModels.add(m.model);
@@ -882,9 +852,9 @@ export function mount(root) {
           }
         },
           // Left: Model Identity
-          h('div', { class: 'col-entity', style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+          h('div', { class: 'col-entity' },
             chevron,
-            h('span', { style: { fontWeight: 'bold', fontSize: '13.5px' } }, m.model),
+            h('span', { class: 'entity-name', title: m.model, style: { fontWeight: 'bold', fontSize: '13.5px' } }, m.model),
             m.removed ? h('span', { class: 'badge removed removed-tag', title: 'This model was removed from its provider. Usage history is kept.' }, 'removed') : null,
             m.enabled
               ? h('span', { class: 'badge ok', style: { fontSize: '10px' } }, 'Active')
@@ -892,9 +862,9 @@ export function mount(root) {
           ),
 
           // Middle: Metrics Columns
-          h('div', { class: 'breakdown-metrics', style: { fontSize: '12px' } },
+          h('div', { class: 'breakdown-metrics' },
             // Tokens Column
-            h('div', { class: 'metric-col-tokens', style: { textAlign: 'right' } },
+            h('div', { class: 'metric-col-tokens' },
               h('div', { style: { fontSize: '14px', fontWeight: 'bold' } }, fmtNum(m.total_tokens)),
               h('div', { style: { fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' } },
                 h('span', { class: 'tok-in', title: `Fresh Input: ${fmtNum(freshM)} tokens` }, `↓ ${fmtCompact(freshM)}`),
@@ -906,12 +876,12 @@ export function mount(root) {
               renderRatioBar(m.prompt_tokens, m.completion_tokens)
             ),
             // Cost Column
-            h('div', { class: 'metric-col-cost', style: { textAlign: 'right', minWidth: '85px' } },
+            h('div', { class: 'metric-col-cost' },
               h('div', { style: { fontSize: '13px', fontWeight: 'bold' } }, formatCost(m.estimated_cost_usd, costSettings.effective_currency, costSettings.effective_rate, m.unpriced_requests)),
               h('div', { class: 'muted', style: { fontSize: '11px' } }, 'est. list')
             ),
             // Requests Column
-            h('div', { class: 'metric-col-requests', style: { textAlign: 'right' } },
+            h('div', { class: 'metric-col-requests' },
               h('div', { style: { fontSize: '14px', fontWeight: 'bold' } },
                 fmtNum(m.total_requests),
                 h('small', { class: 'muted', style: { fontSize: '11px', fontWeight: 'normal', marginLeft: '3px' } }, 'reqs')
@@ -924,7 +894,7 @@ export function mount(root) {
               )
             ),
             // Latency Column
-            h('div', { class: 'metric-col-latency', style: { textAlign: 'right' } },
+            h('div', { class: 'metric-col-latency' },
               h('div', { style: { fontSize: '13px', fontWeight: '600' } }, fmtDur(m.avg_duration_ms)),
               h('div', { class: 'muted', style: { fontSize: '11px' } }, 'avg lat')
             ),
@@ -941,7 +911,7 @@ export function mount(root) {
           ),
 
           // Right: Action button
-          h('div', { style: { width: '85px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' } },
+          h('div', { class: 'col-action' },
             h('button', {
               class: 'btn btn-sm',
               type: 'button',
