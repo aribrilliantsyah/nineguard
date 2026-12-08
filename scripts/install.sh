@@ -8,19 +8,22 @@
 #   --port N   / NINEGUARD_PORT    listen port for a fresh install   (default 20129)
 #   --ref REF  / NINEGUARD_REF     branch, tag or commit to build     (default main)
 #   --repo URL / NINEGUARD_REPO    git repository                     (default upstream GitHub)
+#   --keep-backups N / NINEGUARD_KEEP_BACKUPS  pre-update database copies to keep (default 1, 0 = none)
 set -euo pipefail
 
 REPO="${NINEGUARD_REPO:-https://github.com/aribrilliantsyah/nineguard.git}"
 REF="${NINEGUARD_REF:-main}"
 PORT="${NINEGUARD_PORT:-20129}"
 PORT_SET="${NINEGUARD_PORT:+1}"
+KEEP_BACKUPS="${NINEGUARD_KEEP_BACKUPS:-1}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:?--port needs a value}"; PORT_SET=1; shift 2 ;;
     --ref) REF="${2:?--ref needs a value}"; shift 2 ;;
     --repo) REPO="${2:?--repo needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "$0" 2>/dev/null || true; exit 0 ;;
+    --keep-backups) KEEP_BACKUPS="${2:?--keep-backups needs a value}"; shift 2 ;;
+    -h|--help) sed -n '2,11p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -31,7 +34,7 @@ ENV_DIR=/etc/nineguard
 ENV_FILE="$ENV_DIR/nineguard.env"
 UNIT=/etc/systemd/system/nineguard.service
 SVC_USER=nineguard
-KEEP_BACKUPS=5
+case "$KEEP_BACKUPS" in ''|*[!0-9]*) echo "invalid --keep-backups: $KEEP_BACKUPS" >&2; exit 2 ;; esac
 
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -170,16 +173,42 @@ systemctl daemon-reload
 if systemctl is-active --quiet nineguard; then
   say "Stopping nineguard"
   systemctl stop nineguard
+  # From here on, any failure must not leave the gateway down.
+  trap 'echo "update failed; restarting the previous nineguard" >&2; systemctl start nineguard || true' ERR
 fi
 DB="$DATA_DIR/nineguard.db"
-if [ -f "$DB" ]; then
-  stamp="$(date -u +%Y%m%d-%H%M%S)"
-  say "Backing up database to $DATA_DIR/backups/nineguard-$stamp.db"
-  cp -p "$DB" "$DATA_DIR/backups/nineguard-$stamp.db"
-  [ -f "$DB-wal" ] && cp -p "$DB-wal" "$DATA_DIR/backups/nineguard-$stamp.db-wal"
-  # Keep the newest backups only.
-  ls -1t "$DATA_DIR"/backups/nineguard-*.db 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) |
+BK="$DATA_DIR/backups"
+# Make room first: drop all but the newest KEEP_BACKUPS-1 copies, plus partial copies of
+# earlier failed runs, so a series of updates never piles up database copies.
+rm -f "$BK"/nineguard-*.db.partial "$BK"/nineguard-*.db-wal.partial
+if [ "$KEEP_BACKUPS" -eq 0 ]; then
+  rm -f "$BK"/nineguard-*.db "$BK"/nineguard-*.db-wal
+else
+  { ls -1t "$BK"/nineguard-*.db 2>/dev/null || true; } | tail -n +"$KEEP_BACKUPS" |
     while read -r old; do rm -f "$old" "$old-wal"; done
+fi
+if [ -f "$DB" ] && [ "$KEEP_BACKUPS" -gt 0 ]; then
+  need=$(( $(stat -c %s "$DB") + $( [ -f "$DB-wal" ] && stat -c %s "$DB-wal" || echo 0) ))
+  free=$(( $(df -Pk "$BK" | awk 'NR==2 {print $4}') * 1024 ))
+  # Keep 64 MiB headroom so the gateway can still write after the copy.
+  if [ "$free" -lt $(( need + 64 * 1024 * 1024 )) ]; then
+    printf '\033[1;33mwarning:\033[0m skipping the pre-update backup: needs %s MiB, only %s MiB free in %s\n' \
+      $(( need / 1048576 )) $(( free / 1048576 )) "$BK" >&2
+  else
+    stamp="$(date -u +%Y%m%d-%H%M%S)"
+    say "Backing up database to $BK/nineguard-$stamp.db"
+    # Copy under a temporary name so an interrupted copy never looks like a usable backup.
+    if cp -p "$DB" "$BK/nineguard-$stamp.db.partial" &&
+       { [ ! -f "$DB-wal" ] || cp -p "$DB-wal" "$BK/nineguard-$stamp.db-wal.partial"; }; then
+      mv "$BK/nineguard-$stamp.db.partial" "$BK/nineguard-$stamp.db"
+      if [ -f "$BK/nineguard-$stamp.db-wal.partial" ]; then
+        mv "$BK/nineguard-$stamp.db-wal.partial" "$BK/nineguard-$stamp.db-wal"
+      fi
+    else
+      rm -f "$BK/nineguard-$stamp.db.partial" "$BK/nineguard-$stamp.db-wal.partial"
+      printf '\033[1;33mwarning:\033[0m pre-update backup failed; continuing without it\n' >&2
+    fi
+  fi
 fi
 mv -f "$APP_DIR/nineguard.new" "$APP_DIR/nineguard"
 chmod 755 "$APP_DIR/nineguard"
