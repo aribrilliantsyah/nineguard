@@ -9,9 +9,9 @@ func TestQuotaRetentionFloorCoversEveryResettingWindow(t *testing.T) {
 	mgr, d := newMgr(t)
 	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
 
-	floor, lifetime, err := mgr.QuotaRetentionFloor(now)
-	if err != nil || !floor.IsZero() || len(lifetime) != 0 {
-		t.Fatalf("no quotas: %v %v %v", floor, lifetime, err)
+	floor, err := mgr.QuotaRetentionFloor(now)
+	if err != nil || !floor.IsZero() {
+		t.Fatalf("no quotas: %v %v", floor, err)
 	}
 
 	_, err = d.Exec(`
@@ -23,14 +23,11 @@ func TestQuotaRetentionFloorCoversEveryResettingWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	floor, lifetime, err = mgr.QuotaRetentionFloor(now)
+	floor, err = mgr.QuotaRetentionFloor(now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC); !floor.Equal(want) {
-		t.Errorf("floor = %v, want monthly window start %v", floor, want)
-	}
-	if len(lifetime) != 1 || lifetime[0] != "life-key" {
-		t.Errorf("lifetime = %v", lifetime)
+		t.Errorf("floor = %v, want monthly window start %v (lifetime quotas add no floor)", floor, want)
 	}
 }

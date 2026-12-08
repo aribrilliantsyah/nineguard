@@ -239,16 +239,16 @@ func (m *Manager) SetUsageComparisonEnabled(enabled bool) error {
 }
 
 // GetQuotaUsage queries cumulative tokens consumed by apiKeyID within its active quota window.
+// It reads raw traffic plus the Traffic Rollup (ADR 0016): a prune never enters an active
+// resetting window, so only lifetime ("total") usage gets a non-zero rollup part.
 func GetQuotaUsage(d *db.DB, apiKeyID string, period string, rule ResetRule, now time.Time) (int64, time.Time, error) {
 	if period == "none" || period == "" {
 		return 0, time.Time{}, nil
 	}
 	start, resetAt := CalcQuotaWindow(period, rule, now)
-	startStr := start.UTC().Format(timeutil.SQLiteLayout)
-
-	query := `SELECT COALESCE(SUM(total_tokens), 0) FROM traffic_logs WHERE api_key_id = ? AND timestamp >= ?`
+	usage, args := usageFrom("api_key_id = ? AND timestamp >= ?", []any{apiKeyID, start.UTC().Format(timeutil.SQLiteLayout)})
 	var consumed int64
-	err := d.QueryRow(query, apiKeyID, startStr).Scan(&consumed)
+	err := d.QueryRow("SELECT COALESCE(SUM(total_tokens), 0) FROM "+usage, args...).Scan(&consumed)
 	if err != nil && err != sql.ErrNoRows {
 		return 0, resetAt, fmt.Errorf("query quota usage: %w", err)
 	}

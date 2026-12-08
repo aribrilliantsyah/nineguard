@@ -471,14 +471,19 @@ func main() {
 		slog.Info("NineGuard started", "port", cfg.Port, "auth", cfg.AuthEnabled)
 	}
 
-	// Background worker: auto-purge payloads older than 7 days every 12 hours
+	// Background worker: purge payloads older than the Payload Retention (default 24 h),
+	// at startup and then hourly.
 	go func() {
-		ticker := time.NewTicker(12 * time.Hour)
+		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
-		for range ticker.C {
-			if deleted, err := trafficMgr.PurgeOldPayloads(7 * 24 * time.Hour); err == nil && deleted > 0 {
+		for {
+			keep := time.Duration(trafficMgr.GetPayloadRetentionHours()) * time.Hour
+			if deleted, err := trafficMgr.PurgeOldPayloads(keep); err != nil {
+				slog.Warn("payload purge failed", "error", err)
+			} else if deleted > 0 {
 				slog.Info("purged expired traffic payloads", "deleted", deleted)
 			}
+			<-ticker.C
 		}
 	}()
 

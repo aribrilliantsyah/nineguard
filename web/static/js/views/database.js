@@ -56,16 +56,16 @@ export function mount(root) {
           ['Database size', fmtBytes(s.size_bytes)],
           ['Reclaimable', fmtBytes(s.reclaimable_bytes)],
           ...(s.disk_total_bytes ? [['Disk free', `${fmtBytes(s.disk_free_bytes)} of ${fmtBytes(s.disk_total_bytes)} (${Math.round((s.disk_free_bytes / s.disk_total_bytes) * 100)}%)`]] : []),
+          ['Recorded payloads', `${fmtNum(s.payloads)} · ${fmtBytes(s.payload_bytes)}`],
           ['Traffic rows', fmtNum(s.traffic.rows)],
-          ['Recorded payloads', fmtNum(s.payloads)],
           ['System log rows', fmtNum(s.system_logs.rows)],
         ])),
-        card('Data range', 'Oldest and newest rows', kv([
-          ['Traffic oldest', when(s.traffic.oldest)],
-          ['Traffic newest', when(s.traffic.newest)],
-          ['Logs oldest', when(s.system_logs.oldest)],
-          ['Logs newest', when(s.system_logs.newest)],
-        ]))),
+        card('History', 'Raw rows and summarized history', kv([
+          ['Traffic detail', s.traffic.rows ? `${when(s.traffic.oldest)} – ${when(s.traffic.newest)}` : 'none'],
+          ['Summarized traffic', s.rollup.rows ? `${s.rollup.oldest_day} – ${s.rollup.newest_day} · ${fmtNum(s.rollup.requests)} requests` : 'none'],
+          ['Logs', s.system_logs.rows ? `${when(s.system_logs.oldest)} – ${when(s.system_logs.newest)}` : 'none'],
+        ]),
+        h('p', { class: 'note' }, icon('info'), 'Reports, usage summaries, key totals and lifetime quotas add summarized traffic to the raw rows, so cleaning up traffic keeps their numbers.'))),
       h('div', { class: 'grid grid-2e mt' }, backupCard(), cleanupCard(d)));
   }
 
@@ -112,7 +112,7 @@ export function mount(root) {
     const s = d.stats;
     const trafficKeep = Date.parse(d.traffic_keep_from);
     const logsKeep = Date.parse(d.logs_keep_from);
-    const lifetime = d.lifetime_quota_keys || [];
+
 
     const run = async ({ title, message, confirmText, payload }) => {
       await confirmDialog({
@@ -121,8 +121,9 @@ export function mount(root) {
           try {
             const r = await api.post('/database/prune', payload, { timeout: PRUNE_TIMEOUT });
             const n = r.traffic_deleted + r.logs_deleted + r.payloads_deleted;
-            if (r.compacted) toast(`Deleted ${fmtNum(n)} rows · ${fmtBytes(r.size_before)} → ${fmtBytes(r.size_after)}`);
-            else toast(`Deleted ${fmtNum(n)} rows. File not shrunk: ${r.compact_skipped || 'unknown reason'}`, n ? 'ok' : 'error');
+            const summarized = r.summarized_days ? ` · ${fmtNum(r.summarized_days)} days summarized` : '';
+            if (r.compacted) toast(`Deleted ${fmtNum(n)} rows${summarized} · ${fmtBytes(r.size_before)} → ${fmtBytes(r.size_after)}`);
+            else toast(`Deleted ${fmtNum(n)} rows${summarized}. File not shrunk: ${r.compact_skipped || 'unknown reason'}`, n ? 'ok' : 'error');
             load();
           } catch (e) {
             toast(e.message, 'error');
@@ -132,11 +133,8 @@ export function mount(root) {
       });
     };
 
-    const trafficMsg = [
-      `Deletes Traffic Explorer rows and recorded payloads before ${fmtDateTime(trafficKeep)}. `,
-      'Usage Reports and Estimated Cost for those days are lost. Active daily, weekly and monthly quotas keep counting correctly.',
-      lifetime.length ? ` Lifetime (total) quota usage drops for: ${lifetime.join(', ')}.` : '',
-    ].join('');
+    const trafficMsg = `Summarizes, then deletes, Traffic Explorer rows and recorded payloads before ${fmtDateTime(trafficKeep)}. `
+      + 'Usage Reports, usage summaries, cost, key totals and lifetime quotas keep their numbers; per-request detail of those rows (Traffic Explorer, payloads, latency, plugins) is gone.';
 
     // VACUUM needs about twice the live data free; without that, delete only.
     const live = s.size_bytes - s.reclaimable_bytes;
@@ -145,8 +143,8 @@ export function mount(root) {
       lowDisk
         ? h('p', { class: 'note' }, icon('alert'), `Low disk: ${fmtBytes(s.disk_free_bytes)} free. Clean up deletes rows right away without a backup; the file shrinks once there is room (about ${fmtBytes(2 * live)}), until then new rows reuse the space.`)
         : h('p', { class: 'note' }, icon('alert'), 'Download a backup first if you need the old rows: deleted rows cannot be restored from the dashboard.'),
-      lifetime.length
-        ? h('p', { class: 'note' }, icon('alert'), `Keys with a lifetime quota lose counted usage when traffic is cleared: ${lifetime.join(', ')}`)
+      s.payloads
+        ? h('p', { class: 'note' }, icon('info'), `Recorded payloads use ${fmtBytes(s.payload_bytes)}. They are only for inspection and replay, never for reports.`)
         : null,
       kv([
         ['Traffic kept from', fmtDateTime(trafficKeep)],
@@ -154,8 +152,12 @@ export function mount(root) {
       ]),
       h('div', { class: 'page-actions mt' },
         h('button', {
+          class: 'btn btn-danger', type: 'button', disabled: !s.payloads,
+          onclick: () => run({ title: 'Clear all recorded payloads?', message: `Deletes ${fmtNum(s.payloads)} recorded request/response bodies (${fmtBytes(s.payload_bytes)}). Traffic rows and reports are kept.`, confirmText: 'Clear payloads', payload: { target: 'payloads' } }),
+        }, icon('trash'), 'Payloads: clear all'),
+        h('button', {
           class: 'btn btn-danger', type: 'button', disabled: !s.traffic.rows,
-          onclick: () => run({ title: 'Clean up Traffic Explorer?', message: trafficMsg, confirmText: 'Keep last month', payload: { target: 'traffic' } }),
+          onclick: () => run({ title: 'Clean up Traffic Explorer?', message: trafficMsg, confirmText: 'Summarize & delete', payload: { target: 'traffic' } }),
         }, icon('trash'), 'Traffic: keep last month'),
         h('button', {
           class: 'btn btn-danger', type: 'button', disabled: !s.system_logs.rows,

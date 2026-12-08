@@ -218,6 +218,12 @@ The 32-byte secret key used to encrypt and decrypt stored credentials. Sourced f
 A downloadable SQLite copy holding all configuration (keys, providers, models, plugins, settings, users) plus the traffic, recorded payloads and system logs of one chosen month, year, or inclusive date range on the viewer's calendar. Login sessions are left out; secrets stay vault-encrypted, so a restore needs the same Master Encryption Key.
 
 **Retention Prune**
-Deleting old Traffic Explorer or Log Explorer history, keeping the last month, then compacting the file. Traffic also keeps every row an active daily, weekly or monthly Quota Window still counts, so a prune never lowers current quota usage; lifetime (`total`) quota usage does drop. Log Explorer can also be cleared completely; Traffic Explorer cannot.
+Deleting old history, then compacting the file when the disk has room. Traffic Explorer keeps the last month (and every active daily, weekly or monthly Quota Window), and the deleted traffic is first added to the Traffic Rollup. Log Explorer keeps the last month or can be cleared completely. Recorded payloads can be cleared completely.
+
+**Traffic Rollup**
+The summary of deleted traffic: one row per local day (in `rollup_timezone`, default Asia/Jakarta), key, model and provider, with request counts by outcome, tokens, cost, latency and last activity. A request is either raw traffic or in the rollup, never both. Usage Reports, Usage Summaries, key and model totals, Last Active and lifetime quotas add the two, so deleting traffic keeps their numbers; per-request detail (Traffic Explorer, payloads, plugins, Sessions) is gone.
+
+**Payload Retention**
+How long recorded request/response bodies are kept, 1 to 168 hours (default 24), enforced hourly. Payloads exist for inspection and replay only and never feed reports.
 
 

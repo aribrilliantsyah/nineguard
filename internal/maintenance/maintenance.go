@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"nineguard/internal/db"
+	"nineguard/internal/rollup"
 )
 
 const tsLayout = "2006-01-02 15:04:05"
@@ -58,6 +59,19 @@ type Stats struct {
 	Traffic          TableStats `json:"traffic"`
 	Payloads         int64      `json:"payloads"`
 	SystemLogs       TableStats `json:"system_logs"`
+	// PayloadBytes is the stored request+response body size. length() on a BLOB reads only the
+	// record header, so this stays fast on a multi-GB table (dbstat would read every page).
+	PayloadBytes int64 `json:"payload_bytes"`
+	// Rollup describes the Traffic Rollup: summarized history of deleted traffic.
+	Rollup RollupStats `json:"rollup"`
+}
+
+// RollupStats summarizes traffic_rollup.
+type RollupStats struct {
+	Rows      int64  `json:"rows"`
+	Requests  int64  `json:"requests"`
+	OldestDay string `json:"oldest_day,omitempty"`
+	NewestDay string `json:"newest_day,omitempty"`
 }
 
 func (m *Manager) Stats() (Stats, error) {
@@ -84,8 +98,17 @@ func (m *Manager) Stats() (Stats, error) {
 	if s.SystemLogs, err = m.tableStats("system_logs"); err != nil {
 		return s, err
 	}
-	err = m.db.QueryRow("SELECT COUNT(*) FROM traffic_payloads").Scan(&s.Payloads)
-	return s, err
+	if err = m.db.QueryRow("SELECT COUNT(*), COALESCE(SUM(COALESCE(length(request_body), 0) + COALESCE(length(response_body), 0)), 0) FROM traffic_payloads").
+		Scan(&s.Payloads, &s.PayloadBytes); err != nil {
+		return s, err
+	}
+	var oldest, newest sql.NullString
+	if err = m.db.QueryRow("SELECT COUNT(*), COALESCE(SUM(requests), 0), MIN(day), MAX(day) FROM traffic_rollup").
+		Scan(&s.Rollup.Rows, &s.Rollup.Requests, &oldest, &newest); err != nil {
+		return s, err
+	}
+	s.Rollup.OldestDay, s.Rollup.NewestDay = oldest.String, newest.String
+	return s, nil
 }
 
 func (m *Manager) tableStats(table string) (TableStats, error) {
@@ -111,6 +134,7 @@ type PruneResult struct {
 	TrafficDeleted  int64 `json:"traffic_deleted"`
 	PayloadsDeleted int64 `json:"payloads_deleted"`
 	LogsDeleted     int64 `json:"logs_deleted"`
+	SummarizedDays  int64 `json:"summarized_days,omitempty"` // days whose deleted traffic was added to the Traffic Rollup
 	SizeBefore      int64 `json:"size_before"`
 	SizeAfter       int64 `json:"size_after"`
 	// Compacted is true when VACUUM shrank the file. When false, CompactSkipped explains why;
@@ -124,19 +148,29 @@ type PruneResult struct {
 // the WAL small.
 const deleteBatch = 20000
 
-// PruneTraffic deletes traffic rows (and their payloads) older than cutoff.
+// PruneTraffic summarizes, then deletes, traffic rows (and their payloads) older than cutoff,
+// so reports, usage summaries and lifetime quotas keep their numbers (ADR 0016).
 func (m *Manager) PruneTraffic(cutoff time.Time) (PruneResult, error) {
-	ts := cutoff.UTC().Format(tsLayout)
 	return m.prune(func(r *PruneResult) error {
-		// foreign_keys is off, so ON DELETE CASCADE never fires: remove payloads explicitly,
-		// including orphans left by earlier deletes.
-		n, err := m.deleteInBatches(`DELETE FROM traffic_payloads WHERE rowid IN (SELECT p.rowid FROM traffic_payloads p
-			LEFT JOIN traffic_logs t ON t.id = p.traffic_id WHERE t.id IS NULL OR t.timestamp < datetime(?) LIMIT ?)`, ts)
-		r.PayloadsDeleted = n
+		res, err := rollup.DeleteTraffic(m.db, cutoff)
+		r.TrafficDeleted, r.PayloadsDeleted, r.SummarizedDays = res.TrafficDeleted, res.PayloadsDeleted, res.SummarizedDays
 		if err != nil {
 			return err
 		}
-		r.TrafficDeleted, err = m.deleteInBatches(`DELETE FROM traffic_logs WHERE id IN (SELECT id FROM traffic_logs WHERE timestamp < datetime(?) LIMIT ?)`, ts)
+		// foreign_keys is off, so payloads of rows deleted outside this path linger; drop them.
+		n, err := m.deleteInBatches(`DELETE FROM traffic_payloads WHERE rowid IN (SELECT p.rowid FROM traffic_payloads p
+			LEFT JOIN traffic_logs t ON t.id = p.traffic_id WHERE t.id IS NULL LIMIT ?)`)
+		r.PayloadsDeleted += n
+		return err
+	})
+}
+
+// PrunePayloads deletes every recorded request/response body. Traffic rows, reports and
+// quotas are untouched: payloads are only kept for inspection and replay.
+func (m *Manager) PrunePayloads() (PruneResult, error) {
+	return m.prune(func(r *PruneResult) error {
+		var err error
+		r.PayloadsDeleted, err = m.deleteInBatches(`DELETE FROM traffic_payloads WHERE rowid IN (SELECT rowid FROM traffic_payloads LIMIT ?)`)
 		return err
 	})
 }

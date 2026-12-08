@@ -2113,21 +2113,29 @@ func (h *Handler) GetTrafficSettings(w http.ResponseWriter, r *http.Request) {
 		warn = h.traffic.GetQuotaWarnPercent()
 	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"heavy_token_threshold": threshold,
-		"record_payloads":       recMode,
-		"quota_warn_percent":    warn,
+		"heavy_token_threshold":   threshold,
+		"record_payloads":         recMode,
+		"quota_warn_percent":      warn,
+		"payload_retention_hours": h.traffic.GetPayloadRetentionHours(),
 	})
 }
 
 func (h *Handler) SetTrafficSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		HeavyTokenThreshold int    `json:"heavy_token_threshold"`
-		RecordPayloads      string `json:"record_payloads"`
-		QuotaWarnPercent    *int   `json:"quota_warn_percent"`
+		HeavyTokenThreshold   int    `json:"heavy_token_threshold"`
+		RecordPayloads        string `json:"record_payloads"`
+		QuotaWarnPercent      *int   `json:"quota_warn_percent"`
+		PayloadRetentionHours *int   `json:"payload_retention_hours"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid payload")
 		return
+	}
+	if body.PayloadRetentionHours != nil && h.traffic != nil {
+		if err := h.traffic.SetPayloadRetentionHours(*body.PayloadRetentionHours); err != nil {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if body.QuotaWarnPercent != nil && h.traffic != nil {
 		if err := h.traffic.SetQuotaWarnPercent(*body.QuotaWarnPercent); err != nil {
@@ -2155,10 +2163,11 @@ func (h *Handler) SetTrafficSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"status":                "ok",
-		"heavy_token_threshold": h.traffic.GetHeavyTokenThreshold(),
-		"record_payloads":       h.traffic.GetRecordPayloadsSetting(),
-		"quota_warn_percent":    h.traffic.GetQuotaWarnPercent(),
+		"status":                  "ok",
+		"heavy_token_threshold":   h.traffic.GetHeavyTokenThreshold(),
+		"record_payloads":         h.traffic.GetRecordPayloadsSetting(),
+		"quota_warn_percent":      h.traffic.GetQuotaWarnPercent(),
+		"payload_retention_hours": h.traffic.GetPayloadRetentionHours(),
 	})
 }
 

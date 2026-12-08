@@ -175,6 +175,11 @@ func (m *Manager) ListModels(providerFilter string) ([]ModelInfo, error) {
 			       MAX(timestamp) AS last_ts
 			FROM traffic_logs
 			GROUP BY COALESCE(NULLIF(model_id, ''), model)
+			UNION ALL
+			-- Traffic Rollup of deleted traffic (ADR 0016)
+			SELECT COALESCE(NULLIF(NULLIF(model_id, char(0)), ''), model), SUM(requests), SUM(total_tokens), MAX(last_active_at)
+			FROM traffic_rollup
+			GROUP BY COALESCE(NULLIF(NULLIF(model_id, char(0)), ''), model)
 		) t ON t.mid = m.id COLLATE NOCASE
 		%s
 		GROUP BY m.id

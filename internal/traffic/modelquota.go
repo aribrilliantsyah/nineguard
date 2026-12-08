@@ -10,13 +10,12 @@ import (
 	"nineguard/internal/timeutil"
 )
 
-// GetModelQuotaUsage sums tokens a key used on one resolved Model ID inside the period's current Quota Window (the key's schedule and Transitional Windows, ADR 0010).
+// GetModelQuotaUsage sums tokens a key used on one resolved Model ID inside the period's current Quota Window (the key's schedule and Transitional Windows, ADR 0010), over raw traffic plus the Traffic Rollup (ADR 0016).
 func GetModelQuotaUsage(d *db.DB, keyID, modelID, period string, rule ResetRule, now time.Time) (int64, time.Time, error) {
 	start, resetAt := CalcQuotaWindow(period, rule, now)
+	usage, args := usageFrom("api_key_id = ? AND model_id = ? AND timestamp >= ?", []any{keyID, modelID, start.UTC().Format(timeutil.SQLiteLayout)})
 	var n int64
-	err := d.QueryRow(`SELECT COALESCE(SUM(total_tokens),0) FROM traffic_logs WHERE api_key_id = ? AND model_id = ? AND timestamp >= ?`,
-		keyID, modelID, start.Format(timeutil.SQLiteLayout)).Scan(&n)
-	if err != nil {
+	if err := d.QueryRow("SELECT COALESCE(SUM(total_tokens),0) FROM "+usage, args...).Scan(&n); err != nil {
 		return 0, resetAt, fmt.Errorf("query model quota usage: %w", err)
 	}
 	return n, resetAt, nil
@@ -29,12 +28,12 @@ func (m *Manager) GetModelQuotaUsage(keyID, modelID, period string, rule ResetRu
 	return GetModelQuotaUsage(m.db, keyID, modelID, period, rule, now)
 }
 
-// GetModelUsageSince sums tokens per model_id since start (keys lowercased).
-// One query per key and window, however many Model Quotas the key has.
+// GetModelUsageSince sums tokens per model_id since start (keys lowercased), over raw traffic
+// plus the Traffic Rollup. One query per key and window, however many Model Quotas the key has.
 func GetModelUsageSince(d *db.DB, keyID string, start time.Time) (map[string]int64, error) {
-	rows, err := d.Query(`SELECT model_id, COALESCE(SUM(total_tokens),0) FROM traffic_logs
-		WHERE api_key_id = ? AND model_id IS NOT NULL AND timestamp >= ? GROUP BY model_id`,
-		keyID, start.UTC().Format(timeutil.SQLiteLayout)) // stored timestamps are UTC
+	usage, args := usageFrom("api_key_id = ? AND model_id IS NOT NULL AND timestamp >= ?",
+		[]any{keyID, start.UTC().Format(timeutil.SQLiteLayout)}) // stored timestamps are UTC
+	rows, err := d.Query("SELECT model_id, COALESCE(SUM(total_tokens),0) FROM "+usage+" GROUP BY model_id", args...)
 	if err != nil {
 		return nil, err
 	}

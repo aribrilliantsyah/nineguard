@@ -278,7 +278,9 @@ func (d *DB) migrate() error {
 			FOREIGN KEY(traffic_id) REFERENCES traffic_logs(id) ON DELETE CASCADE
 		)
 	`)
-	_, _ = d.Exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('record_payloads', 'disabled')")
+	// errors_only keeps request/response bodies for failed requests only; "all" can grow to many GB.
+	_, _ = d.Exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('record_payloads', 'errors_only')")
+	_, _ = d.Exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('payload_retention_hours', '24')")
 
 	// Token quota & spike alerts (ADR 0005)
 	_, _ = d.Exec("ALTER TABLE api_keys ADD COLUMN quota_limit INTEGER DEFAULT 0")
@@ -361,6 +363,52 @@ func (d *DB) migrate() error {
 		newInstID := fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 		_, _ = d.Exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('instance_id', ?)", newInstID)
 	}
+
+	// Traffic Rollup (ADR 0016): deleted traffic is summarized per local day, key, model and
+	// provider so reports, usage summaries and lifetime quotas keep their numbers.
+	if _, err := d.Exec(`CREATE TABLE IF NOT EXISTS traffic_rollup (
+		day                TEXT NOT NULL,
+		day_start          TEXT NOT NULL,
+		api_key_id         TEXT NOT NULL DEFAULT '',
+		api_key_name       TEXT NOT NULL DEFAULT '',
+		api_key            TEXT NOT NULL DEFAULT '',
+		model              TEXT NOT NULL DEFAULT '',
+		model_id           TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+		provider_id        TEXT NOT NULL DEFAULT '',
+		requests           INTEGER NOT NULL DEFAULT 0,
+		ok_requests        INTEGER NOT NULL DEFAULT 0,
+		error_requests     INTEGER NOT NULL DEFAULT 0,
+		blocked_requests   INTEGER NOT NULL DEFAULT 0,
+		prompt_tokens      INTEGER NOT NULL DEFAULT 0,
+		completion_tokens  INTEGER NOT NULL DEFAULT 0,
+		total_tokens       INTEGER NOT NULL DEFAULT 0,
+		ok_prompt_tokens   INTEGER NOT NULL DEFAULT 0,
+		ok_completion_tokens INTEGER NOT NULL DEFAULT 0,
+		ok_total_tokens    INTEGER NOT NULL DEFAULT 0,
+		cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+		cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+		ok_cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+		ok_cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+		ok_reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+		estimated_requests INTEGER NOT NULL DEFAULT 0,
+		tokens_saved       INTEGER NOT NULL DEFAULT 0,
+		duration_ms_sum    INTEGER NOT NULL DEFAULT 0,
+		cost_usd           REAL,
+		ok_cost_usd        REAL,
+		unpriced_requests  INTEGER NOT NULL DEFAULT 0,
+		thinking_requested INTEGER NOT NULL DEFAULT 0,
+		thinking_delivered INTEGER NOT NULL DEFAULT 0,
+		thinking_lost      INTEGER NOT NULL DEFAULT 0,
+		fallbacks          INTEGER NOT NULL DEFAULT 0,
+		first_at           TEXT,
+		last_active_at     TEXT,
+		PRIMARY KEY (day, api_key_id, api_key_name, model, model_id, provider_id)
+	)`); err != nil {
+		return err
+	}
+	_, _ = d.Exec("CREATE INDEX IF NOT EXISTS idx_traffic_rollup_start ON traffic_rollup(day_start)")
+	_, _ = d.Exec("CREATE INDEX IF NOT EXISTS idx_traffic_rollup_key ON traffic_rollup(api_key_id, model_id)")
+	_, _ = d.Exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('rollup_timezone', 'Asia/Jakarta')")
 
 	if err := d.seedPlugins(); err != nil {
 		return fmt.Errorf("seed plugins: %w", err)

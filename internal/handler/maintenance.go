@@ -30,22 +30,20 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) *auth.User {
 }
 
 // retentionCutoffs returns where "keep the last month" prunes: logs keep one calendar month
-// back from now; traffic also keeps every row an active resetting quota still counts.
-func (h *Handler) retentionCutoffs(now time.Time) (logs, traffic time.Time, lifetime []string, err error) {
+// back from now; traffic also keeps raw detail for every active resetting quota window.
+// Quota usage reads summarized traffic too (ADR 0016), so the floor keeps detail, not numbers.
+func (h *Handler) retentionCutoffs(now time.Time) (logs, traffic time.Time, err error) {
 	logs = now.UTC().AddDate(0, -1, 0)
 	traffic = logs
 	if h.keys != nil {
 		var floor time.Time
-		floor, lifetime, err = h.keys.QuotaRetentionFloor(now)
+		floor, err = h.keys.QuotaRetentionFloor(now)
 		if err != nil {
 			return
 		}
 		if !floor.IsZero() && floor.Before(traffic) {
 			traffic = floor
 		}
-	}
-	if lifetime == nil {
-		lifetime = []string{}
 	}
 	return
 }
@@ -61,17 +59,16 @@ func (h *Handler) GetDatabaseStats(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "Failed to read database stats")
 		return
 	}
-	logsCut, trafficCut, lifetime, err := h.retentionCutoffs(time.Now())
+	logsCut, trafficCut, err := h.retentionCutoffs(time.Now())
 	if err != nil {
 		slog.Error("quota retention floor failed", "error", err)
 		jsonError(w, http.StatusInternalServerError, "Failed to read quota windows")
 		return
 	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"stats":               stats,
-		"traffic_keep_from":   trafficCut.Format(time.RFC3339),
-		"logs_keep_from":      logsCut.Format(time.RFC3339),
-		"lifetime_quota_keys": lifetime,
+		"stats":             stats,
+		"traffic_keep_from": trafficCut.Format(time.RFC3339),
+		"logs_keep_from":    logsCut.Format(time.RFC3339),
 	})
 }
 
@@ -121,30 +118,31 @@ func (h *Handler) BackupDatabase(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, f)
 }
 
-// PruneDatabase is a Retention Prune: it deletes traffic and/or system logs older than one month
-// and VACUUMs. With all=true on logs only, every system log row is cleared instead.
+// PruneDatabase is a Retention Prune: traffic older than one month (summarized first, ADR
+// 0016), system logs older than one month or all of them, or every recorded payload. Then it
+// compacts the file when the disk has room.
 func (h *Handler) PruneDatabase(w http.ResponseWriter, r *http.Request) {
 	user := requireAdmin(w, r)
 	if user == nil {
 		return
 	}
 	var body struct {
-		Target string `json:"target"` // "traffic" or "logs"
+		Target string `json:"target"` // "traffic", "logs" or "payloads"
 		All    bool   `json:"all"`    // logs only: clear everything
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	if body.Target != "traffic" && body.Target != "logs" {
-		jsonError(w, http.StatusBadRequest, "target must be traffic or logs")
+	if body.Target != "traffic" && body.Target != "logs" && body.Target != "payloads" {
+		jsonError(w, http.StatusBadRequest, "target must be traffic, logs or payloads")
 		return
 	}
 	if body.All && body.Target != "logs" {
 		jsonError(w, http.StatusBadRequest, "Traffic always keeps the last month; only logs can be cleared completely")
 		return
 	}
-	logsCut, trafficCut, _, err := h.retentionCutoffs(time.Now())
+	logsCut, trafficCut, err := h.retentionCutoffs(time.Now())
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "Failed to read quota windows")
 		return
@@ -152,6 +150,8 @@ func (h *Handler) PruneDatabase(w http.ResponseWriter, r *http.Request) {
 	var res maintenance.PruneResult
 	var cutoff time.Time
 	switch {
+	case body.Target == "payloads":
+		res, err = h.maintenance.PrunePayloads()
 	case body.Target == "traffic":
 		cutoff = trafficCut
 		res, err = h.maintenance.PruneTraffic(cutoff)
@@ -174,6 +174,6 @@ func (h *Handler) PruneDatabase(w http.ResponseWriter, r *http.Request) {
 		scope = "before " + cutoff.Format(time.RFC3339)
 	}
 	h.logAudit(r, user.ID, user.Username, "db.prune."+body.Target, scope, "success",
-		fmt.Sprintf("traffic=%d payloads=%d logs=%d", res.TrafficDeleted, res.PayloadsDeleted, res.LogsDeleted))
+		fmt.Sprintf("traffic=%d payloads=%d logs=%d summarized_days=%d", res.TrafficDeleted, res.PayloadsDeleted, res.LogsDeleted, res.SummarizedDays))
 	jsonResponse(w, http.StatusOK, res)
 }

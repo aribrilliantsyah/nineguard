@@ -158,6 +158,10 @@ Untuk klien agent yang membajak perintah slash lokal (seperti Claude Desktop) at
 1. **Otentikasi Berbasis API Key:** Pengguna masuk hanya menggunakan NineGuard API Key (`sk-ng-...`) yang disimpan di `localStorage` peramban lokal. Tidak memerlukan akun atau kata sandi admin.
 2. **Isolasi Penuh:** Seluruh data diambil via endpoint key-scoped (`GET /v1/quota`, `GET /v1/usage`, `GET /v1/models`). Gateway menjamin pemegang key hanya dapat melihat kuota, sisa token, jadwal reset, estimasi biaya (jika diizinkan), heatmap aktivitas harian, dan model yang diizinkan untuk key miliknya sendiri. Data admin (log sistem, master key provider di vault, traffic explorer global) tetap terisolasi sepenuhnya.
 
+### 3.6 Retensi Data & Traffic Rollup
+
+Detail traffic (`traffic_logs`) disimpan sampai admin membersihkannya di halaman **Database**. Saat "Traffic: keep last month" dijalankan, baris yang akan dihapus lebih dulu dirangkum ke tabel `traffic_rollup` (per hari dalam zona `rollup_timezone`, default Asia/Jakarta, per key, model, dan provider) dalam transaksi yang sama, lalu dihapus (ADR 0016). Usage Reports, Usage Summary (`/usage`), total key/model, Last Active, dan kuota lifetime menjumlahkan data mentah dan rangkuman, sehingga angkanya tidak berubah. Payload request/response hanya untuk inspeksi dan replay: disimpan 1–168 jam (default 24 jam, dibersihkan tiap jam) dan bisa dihapus semua dari halaman Database.
+
 ---
 
 ## 4. Keamanan & Isolasi

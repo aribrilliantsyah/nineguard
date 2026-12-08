@@ -125,13 +125,13 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **Secret Leak Guardrail (SecretGuard)** | Prevent leakage of API tokens (`sk-`, `ghp-`, `AKIA`), private keys, and environment secrets into upstream LLM prompts with regex inspection (Block HTTP 403, Redact in-flight, or Audit mode). |
 | **Traffic Spike Alerts** | Flag oversized requests exceeding thresholds (`heavy_token_threshold`) with ⚠️ warning badges in Traffic Explorer and audit logs without dropping the connection. |
 | **Multimodal Image Logging** | Detect and track requests containing image/vision payloads in chat history with `🖼️ N img` badges and search filters. |
-| **Payload Inspector & Request Replay** | Inspect request and response bodies (512KB limit, 7-day auto-purge), copy 1-click cURL commands, and replay requests directly from the dashboard. |
+| **Payload Inspector & Request Replay** | Inspect request and response bodies (512KB limit, kept 1–168 hours, default 24; new installs record errors only), copy 1-click cURL commands, and replay requests directly from the dashboard. |
 | **Auto & Manual Model Fetch** | Pull live model catalogs from all active upstream providers and aggregate them into a centralized view. |
 | **Interactive Trend Charts** | Visualize request throughput, token volume, and response latencies with interactive time-series charts. |
 | **Usage Reports & Breakdown** | Audit "who is consuming what" with preset timeframes (Today, 7D, 30D, Month, Last Month) and Custom Date Ranges. |
 | **Traffic Explorer** | High-density real-time request logs with key name, model ID, HTTP status filters, and live tail mode. |
 | **System Log & Audit Explorer** | Monitor internal gateway runtime logs, SQLite rotation, component source filters, and security RBAC audits. |
-| **Database Backup & Cleanup** | Administrators download a SQLite backup for a month, year, or date range, and shrink the database by clearing Traffic Explorer and Log Explorer history older than a month (or all logs). Active quota windows are never cut short. |
+| **Database Backup & Cleanup** | Administrators download a SQLite backup for a month, year, or date range, clear recorded payloads, and shrink the database by clearing Traffic Explorer and Log Explorer history older than a month (or all logs). Deleted traffic is summarized per day first, so Usage Reports, usage summaries and lifetime quotas keep their numbers. |
 | **Interactive TUI & System Tray** | Terminal user interface with live logs and background controls, plus system tray support on Windows/macOS/Linux. |
 | **Agent Setup Guides** | Ready-to-copy setup instructions for Cursor IDE, Cline, Continue.dev, Pi Agent, Claude Code, Anthropic SDK (Python/TypeScript), Python, Node.js, and cURL. |
 
