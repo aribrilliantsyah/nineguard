@@ -148,7 +148,7 @@ curl -fsSL https://raw.githubusercontent.com/aribrilliantsyah/nineguard/main/scr
 ```
 
 - Builds the headless server binary from source (installs a private Go toolchain under `/opt/nineguard/go` when the system Go is too old) and only stops the running service after the build succeeds.
-- Settings: `/etc/nineguard/nineguard.env` (kept across updates). Data: `/var/lib/nineguard` (database, master key). Each update replaces the previous pre-update copy in `/var/lib/nineguard/backups` with a fresh one (only one kept), and skips it when the disk lacks room; a failed update restarts the previous version.
+- Settings: `/etc/nineguard/nineguard.env` (kept across updates). Data: `/var/lib/nineguard` (database, master key). An update keeps one pre-update copy of the database in `/var/lib/nineguard/backups`, but only when the disk stays at most 80% used; otherwise it skips the copy and deletes older ones. A failed update restarts the previous version.
 - Options: `--port N` (also changes the port of an existing install), `--ref <branch|tag|commit>`, `--repo <git URL>`, `--keep-backups N` (`0` = no pre-update copy), e.g. `curl -fsSL …/install.sh | sudo bash -s -- --port 9090`.
 - Logs: `journalctl -u nineguard -f`.
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"nineguard/internal/auth"
@@ -98,7 +99,11 @@ func (h *Handler) BackupDatabase(w http.ResponseWriter, r *http.Request) {
 	defer maintenance.RemoveBackup(path)
 	if err := h.maintenance.Backup(path, p.Start, p.End); err != nil {
 		slog.Error("database backup failed", "error", err)
-		jsonError(w, http.StatusInternalServerError, "Failed to create backup: "+err.Error())
+		msg := "Failed to create backup: " + err.Error()
+		if strings.Contains(err.Error(), "disk is full") || strings.Contains(err.Error(), "no space left") {
+			msg = "Not enough free disk on the server to build this backup. Clean up Traffic or Logs first, or choose a shorter period."
+		}
+		jsonError(w, http.StatusInsufficientStorage, msg)
 		return
 	}
 	f, err := os.Open(path)
@@ -161,8 +166,8 @@ func (h *Handler) PruneDatabase(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "Failed to clean up the database: "+err.Error())
 		return
 	}
-	if res.CompactError != "" {
-		slog.Warn("database prune deleted rows but could not compact the file", "target", body.Target, "error", res.CompactError)
+	if !res.Compacted && res.CompactSkipped != "" {
+		slog.Warn("database prune deleted rows but did not shrink the file", "target", body.Target, "reason", res.CompactSkipped)
 	}
 	scope := "all"
 	if !cutoff.IsZero() {

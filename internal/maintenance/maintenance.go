@@ -22,19 +22,24 @@ type Manager struct {
 
 func NewManager(d *db.DB) *Manager { return &Manager{db: d} }
 
-// TempDir creates a scratch directory next to the database file. /tmp is often a small
-// RAM-backed tmpfs (or private to the service), so backups are built on the data disk.
-func (m *Manager) TempDir() (string, error) {
+// dataDir is the directory of the database file ("" for an in-memory database).
+func (m *Manager) dataDir() (string, error) {
 	var seq int
 	var name, file string
 	if err := m.db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &file); err != nil {
 		return "", err
 	}
-	base := ""
-	if file != "" {
-		base = filepath.Dir(file)
+	if file == "" {
+		return "", fmt.Errorf("in-memory database")
 	}
-	return os.MkdirTemp(base, ".nineguard-backup-")
+	return filepath.Dir(file), nil
+}
+
+// TempDir creates a scratch directory next to the database file. /tmp is often a small
+// RAM-backed tmpfs (or private to the service), so backups are built on the data disk.
+func (m *Manager) TempDir() (string, error) {
+	dir, _ := m.dataDir()
+	return os.MkdirTemp(dir, ".nineguard-backup-")
 }
 
 // TableStats describes one log table.
@@ -48,6 +53,8 @@ type TableStats struct {
 type Stats struct {
 	SizeBytes        int64      `json:"size_bytes"`
 	ReclaimableBytes int64      `json:"reclaimable_bytes"` // free pages a VACUUM would return to the OS
+	DiskFreeBytes    int64      `json:"disk_free_bytes,omitempty"`
+	DiskTotalBytes   int64      `json:"disk_total_bytes,omitempty"`
 	Traffic          TableStats `json:"traffic"`
 	Payloads         int64      `json:"payloads"`
 	SystemLogs       TableStats `json:"system_logs"`
@@ -67,6 +74,9 @@ func (m *Manager) Stats() (Stats, error) {
 	}
 	s.SizeBytes = pageCount * pageSize
 	s.ReclaimableBytes = freePages * pageSize
+	if dir, err := m.dataDir(); err == nil {
+		s.DiskFreeBytes, s.DiskTotalBytes, _ = diskSpace(dir)
+	}
 	var err error
 	if s.Traffic, err = m.tableStats("traffic_logs"); err != nil {
 		return s, err
@@ -98,79 +108,129 @@ func normalizeTS(v string) string {
 
 // PruneResult reports what a prune or clear removed.
 type PruneResult struct {
-	TrafficDeleted  int64  `json:"traffic_deleted"`
-	PayloadsDeleted int64  `json:"payloads_deleted"`
-	LogsDeleted     int64  `json:"logs_deleted"`
-	SizeBefore      int64  `json:"size_before"`
-	SizeAfter       int64  `json:"size_after"`
-	CompactError    string `json:"compact_error,omitempty"` // rows were deleted but the file was not shrunk
+	TrafficDeleted  int64 `json:"traffic_deleted"`
+	PayloadsDeleted int64 `json:"payloads_deleted"`
+	LogsDeleted     int64 `json:"logs_deleted"`
+	SizeBefore      int64 `json:"size_before"`
+	SizeAfter       int64 `json:"size_after"`
+	// Compacted is true when VACUUM shrank the file. When false, CompactSkipped explains why;
+	// the deleted rows are gone either way and their space is reused by new rows.
+	Compacted      bool   `json:"compacted"`
+	CompactSkipped string `json:"compact_skipped,omitempty"`
 }
+
+// deleteBatch bounds one delete transaction. In WAL mode every deleted page is written to the
+// WAL first, so one huge DELETE can need gigabytes of free disk; batches plus a checkpoint keep
+// the WAL small.
+const deleteBatch = 20000
 
 // PruneTraffic deletes traffic rows (and their payloads) older than cutoff.
 func (m *Manager) PruneTraffic(cutoff time.Time) (PruneResult, error) {
-	return m.prune(func(tx *sql.Tx, r *PruneResult) error {
-		ts := cutoff.UTC().Format(tsLayout)
+	ts := cutoff.UTC().Format(tsLayout)
+	return m.prune(func(r *PruneResult) error {
 		// foreign_keys is off, so ON DELETE CASCADE never fires: remove payloads explicitly,
-		// including any orphans left by earlier deletes.
-		res, err := tx.Exec(`DELETE FROM traffic_payloads WHERE traffic_id IN (SELECT id FROM traffic_logs WHERE timestamp < datetime(?))
-			OR traffic_id NOT IN (SELECT id FROM traffic_logs)`, ts)
+		// including orphans left by earlier deletes.
+		n, err := m.deleteInBatches(`DELETE FROM traffic_payloads WHERE rowid IN (SELECT p.rowid FROM traffic_payloads p
+			LEFT JOIN traffic_logs t ON t.id = p.traffic_id WHERE t.id IS NULL OR t.timestamp < datetime(?) LIMIT ?)`, ts)
+		r.PayloadsDeleted = n
 		if err != nil {
 			return err
 		}
-		r.PayloadsDeleted, _ = res.RowsAffected()
-		res, err = tx.Exec("DELETE FROM traffic_logs WHERE timestamp < datetime(?)", ts)
-		if err != nil {
-			return err
-		}
-		r.TrafficDeleted, _ = res.RowsAffected()
-		return nil
+		r.TrafficDeleted, err = m.deleteInBatches(`DELETE FROM traffic_logs WHERE id IN (SELECT id FROM traffic_logs WHERE timestamp < datetime(?) LIMIT ?)`, ts)
+		return err
 	})
 }
 
 // PruneLogs deletes system log rows older than cutoff. The zero cutoff clears every row.
 func (m *Manager) PruneLogs(cutoff time.Time) (PruneResult, error) {
-	return m.prune(func(tx *sql.Tx, r *PruneResult) error {
-		var res sql.Result
+	return m.prune(func(r *PruneResult) error {
 		var err error
 		if cutoff.IsZero() {
-			res, err = tx.Exec("DELETE FROM system_logs")
+			r.LogsDeleted, err = m.deleteInBatches(`DELETE FROM system_logs WHERE id IN (SELECT id FROM system_logs LIMIT ?)`)
 		} else {
-			res, err = tx.Exec("DELETE FROM system_logs WHERE timestamp < datetime(?)", cutoff.UTC().Format(tsLayout))
+			r.LogsDeleted, err = m.deleteInBatches(`DELETE FROM system_logs WHERE id IN (SELECT id FROM system_logs WHERE timestamp < datetime(?) LIMIT ?)`, cutoff.UTC().Format(tsLayout))
 		}
-		if err != nil {
-			return err
-		}
-		r.LogsDeleted, _ = res.RowsAffected()
-		return nil
+		return err
 	})
 }
 
-// prune runs del in one transaction, then VACUUMs so the file actually shrinks. The delete is
-// committed before VACUUM, so a failed VACUUM (no disk room for the rewrite) is reported in
-// CompactError rather than as a failed prune; the freed pages are reused by new rows.
-func (m *Manager) prune(del func(*sql.Tx, *PruneResult) error) (PruneResult, error) {
+// deleteInBatches runs query (whose last parameter is the batch LIMIT) until it deletes
+// nothing, checkpointing the WAL after each batch. Rows deleted before a failure stay deleted.
+func (m *Manager) deleteInBatches(query string, args ...any) (int64, error) {
+	var total int64
+	args = append(args, deleteBatch)
+	for {
+		res, err := m.db.Exec(query, args...)
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		_, _ = m.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		if n < deleteBatch {
+			return total, nil
+		}
+	}
+}
+
+// prune deletes, then VACUUMs so the file shrinks, but only when the disk has room: VACUUM
+// rebuilds the live data in a temp file and writes it back through the WAL, about twice the
+// live size. Without room it is skipped instead of failing half way.
+func (m *Manager) prune(del func(*PruneResult) error) (PruneResult, error) {
 	var r PruneResult
 	var err error
 	if r.SizeBefore, err = m.fileSize(); err != nil {
 		return r, err
 	}
-	tx, err := m.db.Begin()
-	if err != nil {
+	if err := del(&r); err != nil {
+		r.SizeAfter, _ = m.fileSize()
 		return r, err
 	}
-	if err := del(tx, &r); err != nil {
-		_ = tx.Rollback()
-		return r, err
-	}
-	if err := tx.Commit(); err != nil {
-		return r, err
-	}
-	if _, err := m.db.Exec("VACUUM"); err != nil {
-		r.CompactError = err.Error()
-	}
-	_, _ = m.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	r.Compacted, r.CompactSkipped = m.compact()
 	r.SizeAfter, err = m.fileSize()
 	return r, err
+}
+
+// compactHeadroom keeps the disk from being filled to the last byte by a VACUUM.
+const compactHeadroom = 256 << 20
+
+func (m *Manager) compact() (bool, string) {
+	var pages, freePages, pageSize int64
+	if err := m.db.QueryRow("PRAGMA page_count").Scan(&pages); err != nil {
+		return false, err.Error()
+	}
+	_ = m.db.QueryRow("PRAGMA freelist_count").Scan(&freePages)
+	_ = m.db.QueryRow("PRAGMA page_size").Scan(&pageSize)
+	if freePages == 0 {
+		return false, "nothing to compact"
+	}
+	live := (pages - freePages) * pageSize
+	need := 2*live + compactHeadroom
+	if dir, err := m.dataDir(); err == nil {
+		if free, _, ok := diskSpace(dir); ok && free < need {
+			return false, fmt.Sprintf("needs %s free disk to shrink the file, only %s free; the freed %s is reused by new rows",
+				humanBytes(need), humanBytes(free), humanBytes(freePages*pageSize))
+		}
+	}
+	if _, err := m.db.Exec("VACUUM"); err != nil {
+		_, _ = m.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		return false, err.Error()
+	}
+	_, _ = m.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return true, ""
+}
+
+func humanBytes(b int64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
 func (m *Manager) fileSize() (int64, error) {

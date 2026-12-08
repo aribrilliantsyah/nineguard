@@ -61,6 +61,26 @@ func TestPruneLogsZeroCutoffClearsAll(t *testing.T) {
 	}
 }
 
+func TestPruneDeletesAcrossManyBatchesAndCompacts(t *testing.T) {
+	d := openDB(t)
+	// 45,001 old rows span three delete batches (20,000 each), the last one partial.
+	if _, err := d.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 45001)
+		INSERT INTO system_logs (timestamp, level, source, message) SELECT '2020-01-01 00:00:00', 'INFO', 'x', 'm' FROM n;
+		INSERT INTO system_logs (timestamp, level, source, message) VALUES (datetime('now'), 'INFO', 'x', 'keep')`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := maintenance.NewManager(d).PruneLogs(time.Now().AddDate(0, -1, 0))
+	if err != nil || r.LogsDeleted != 45001 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if !r.Compacted || r.SizeAfter >= r.SizeBefore {
+		t.Errorf("file not compacted: %+v", r)
+	}
+	if n := count(t, d, "SELECT COUNT(*) FROM system_logs"); n != 1 {
+		t.Errorf("rows left: %d", n)
+	}
+}
+
 func TestBackupKeepsConfigAndOnlyThePeriod(t *testing.T) {
 	d := openDB(t)
 	_, err := d.Exec(`

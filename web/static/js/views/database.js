@@ -55,6 +55,7 @@ export function mount(root) {
         card('Storage', 'Current size of the SQLite file', kv([
           ['Database size', fmtBytes(s.size_bytes)],
           ['Reclaimable', fmtBytes(s.reclaimable_bytes)],
+          ...(s.disk_total_bytes ? [['Disk free', `${fmtBytes(s.disk_free_bytes)} of ${fmtBytes(s.disk_total_bytes)} (${Math.round((s.disk_free_bytes / s.disk_total_bytes) * 100)}%)`]] : []),
           ['Traffic rows', fmtNum(s.traffic.rows)],
           ['Recorded payloads', fmtNum(s.payloads)],
           ['System log rows', fmtNum(s.system_logs.rows)],
@@ -119,9 +120,9 @@ export function mount(root) {
         onConfirm: async () => {
           try {
             const r = await api.post('/database/prune', payload, { timeout: PRUNE_TIMEOUT });
-            const n = r.traffic_deleted + r.logs_deleted;
-            if (r.compact_error) toast(`Deleted ${fmtNum(n)} rows, but the file could not be compacted: ${r.compact_error}`, 'error');
-            else toast(`Deleted ${fmtNum(n)} rows · ${fmtBytes(r.size_before)} → ${fmtBytes(r.size_after)}`);
+            const n = r.traffic_deleted + r.logs_deleted + r.payloads_deleted;
+            if (r.compacted) toast(`Deleted ${fmtNum(n)} rows · ${fmtBytes(r.size_before)} → ${fmtBytes(r.size_after)}`);
+            else toast(`Deleted ${fmtNum(n)} rows. File not shrunk: ${r.compact_skipped || 'unknown reason'}`, n ? 'ok' : 'error');
             load();
           } catch (e) {
             toast(e.message, 'error');
@@ -137,8 +138,13 @@ export function mount(root) {
       lifetime.length ? ` Lifetime (total) quota usage drops for: ${lifetime.join(', ')}.` : '',
     ].join('');
 
-    return card('Clean up', 'Delete old history, then compact the file',
-      h('p', { class: 'note' }, icon('alert'), 'Download a backup first: deleted rows cannot be restored from the dashboard.'),
+    // VACUUM needs about twice the live data free; without that, delete only.
+    const live = s.size_bytes - s.reclaimable_bytes;
+    const lowDisk = s.disk_total_bytes && s.disk_free_bytes < 2 * live;
+    return card('Clean up', 'Delete old history, then compact the file when the disk has room',
+      lowDisk
+        ? h('p', { class: 'note' }, icon('alert'), `Low disk: ${fmtBytes(s.disk_free_bytes)} free. Clean up deletes rows right away without a backup; the file shrinks once there is room (about ${fmtBytes(2 * live)}), until then new rows reuse the space.`)
+        : h('p', { class: 'note' }, icon('alert'), 'Download a backup first if you need the old rows: deleted rows cannot be restored from the dashboard.'),
       lifetime.length
         ? h('p', { class: 'note' }, icon('alert'), `Keys with a lifetime quota lose counted usage when traffic is cleared: ${lifetime.join(', ')}`)
         : null,

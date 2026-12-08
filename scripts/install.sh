@@ -8,7 +8,9 @@
 #   --port N   / NINEGUARD_PORT    listen port for a fresh install   (default 20129)
 #   --ref REF  / NINEGUARD_REF     branch, tag or commit to build     (default main)
 #   --repo URL / NINEGUARD_REPO    git repository                     (default upstream GitHub)
-#   --keep-backups N / NINEGUARD_KEEP_BACKUPS  pre-update database copies to keep (default 1, 0 = none)
+#   --keep-backups N / NINEGUARD_KEEP_BACKUPS  pre-update database copies to keep (default 1, 0 = none).
+#                    A copy is made only when the disk stays at most 80% used afterwards; otherwise
+#                    the update skips it and deletes older copies, because the disk is needed more.
 set -euo pipefail
 
 REPO="${NINEGUARD_REPO:-https://github.com/aribrilliantsyah/nineguard.git}"
@@ -23,7 +25,7 @@ while [ $# -gt 0 ]; do
     --ref) REF="${2:?--ref needs a value}"; shift 2 ;;
     --repo) REPO="${2:?--repo needs a value}"; shift 2 ;;
     --keep-backups) KEEP_BACKUPS="${2:?--keep-backups needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,11p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0" 2>/dev/null || true; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -178,25 +180,25 @@ if systemctl is-active --quiet nineguard; then
 fi
 DB="$DATA_DIR/nineguard.db"
 BK="$DATA_DIR/backups"
-# Make room first: drop all but the newest KEEP_BACKUPS-1 copies, plus partial copies of
-# earlier failed runs, so a series of updates never piles up database copies.
+MAX_USED_PCT=80
+# Leftovers of earlier failed copies are never useful.
 rm -f "$BK"/nineguard-*.db.partial "$BK"/nineguard-*.db-wal.partial
-if [ "$KEEP_BACKUPS" -eq 0 ]; then
-  rm -f "$BK"/nineguard-*.db "$BK"/nineguard-*.db-wal
-else
-  { ls -1t "$BK"/nineguard-*.db 2>/dev/null || true; } | tail -n +"$KEEP_BACKUPS" |
+drop_backups() { # keep the newest $1 copies
+  { ls -1t "$BK"/nineguard-*.db 2>/dev/null || true; } | tail -n +"$(( $1 + 1 ))" |
     while read -r old; do rm -f "$old" "$old-wal"; done
-fi
+}
+backed_up=""
 if [ -f "$DB" ] && [ "$KEEP_BACKUPS" -gt 0 ]; then
+  # Count the space older copies use as reclaimable: they are rotated out either way.
+  drop_backups $(( KEEP_BACKUPS - 1 ))
   need=$(( $(stat -c %s "$DB") + $( [ -f "$DB-wal" ] && stat -c %s "$DB-wal" || echo 0) ))
-  free=$(( $(df -Pk "$BK" | awk 'NR==2 {print $4}') * 1024 ))
-  # Keep 64 MiB headroom so the gateway can still write after the copy.
-  if [ "$free" -lt $(( need + 64 * 1024 * 1024 )) ]; then
-    printf '\033[1;33mwarning:\033[0m skipping the pre-update backup: needs %s MiB, only %s MiB free in %s\n' \
-      $(( need / 1048576 )) $(( free / 1048576 )) "$BK" >&2
+  read -r total avail <<<"$(df -Pk "$BK" | awk 'NR==2 {print $2*1024, $4*1024}')"
+  used_after=$(( (total - avail + need) * 100 / total ))
+  if [ "$used_after" -gt "$MAX_USED_PCT" ]; then
+    printf '\033[1;33mwarning:\033[0m no pre-update backup: the disk would be %s%% used (limit %s%%)\n' "$used_after" "$MAX_USED_PCT" >&2
   else
     stamp="$(date -u +%Y%m%d-%H%M%S)"
-    say "Backing up database to $BK/nineguard-$stamp.db"
+    say "Backing up database to $BK/nineguard-$stamp.db (disk ${used_after}% used after)"
     # Copy under a temporary name so an interrupted copy never looks like a usable backup.
     if cp -p "$DB" "$BK/nineguard-$stamp.db.partial" &&
        { [ ! -f "$DB-wal" ] || cp -p "$DB-wal" "$BK/nineguard-$stamp.db-wal.partial"; }; then
@@ -204,12 +206,15 @@ if [ -f "$DB" ] && [ "$KEEP_BACKUPS" -gt 0 ]; then
       if [ -f "$BK/nineguard-$stamp.db-wal.partial" ]; then
         mv "$BK/nineguard-$stamp.db-wal.partial" "$BK/nineguard-$stamp.db-wal"
       fi
+      backed_up=1
     else
       rm -f "$BK/nineguard-$stamp.db.partial" "$BK/nineguard-$stamp.db-wal.partial"
       printf '\033[1;33mwarning:\033[0m pre-update backup failed; continuing without it\n' >&2
     fi
   fi
 fi
+# Without a fresh copy, older ones only hold disk the gateway needs.
+[ -n "$backed_up" ] || drop_backups 0
 mv -f "$APP_DIR/nineguard.new" "$APP_DIR/nineguard"
 chmod 755 "$APP_DIR/nineguard"
 chown -R "$SVC_USER:$SVC_USER" "$DATA_DIR"
