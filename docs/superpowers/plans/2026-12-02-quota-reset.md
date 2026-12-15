@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go (net/http, SQLite via `internal/db`), vanilla JS dashboard and portal.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-quota-reset-design.md` (ADR 0016).
+**Spec:** `docs/superpowers/specs/2026-12-02-quota-reset-design.md` (ADR 0017).
 
 ## Global Constraints
 
@@ -205,7 +205,7 @@
 
 ### Task 8: Docs
 
-**Files:** `GLOSSARY.md` (Quota Reset, Reset Count, Quota Reset Request — added with the spec), `docs/adr/0016-manual-quota-reset.md` (Status `Accepted`), `docs/adr/0005-token-quotas-utc-windows.md` and `docs/adr/0010-quota-reset-schedule.md` (Status line: `Amended by 0016`), spec Status `Implemented`, `docs/ARCHITECTURE.md` (Indonesian: reset floor in the quota checks), `docs/FUTURE_PLANNED_FEATURES.md` (auto-approve and top-up as follow-ups), `README.md` / `README.id.md` features list.
+**Files:** `GLOSSARY.md` (Quota Reset, Reset Count, Quota Reset Request — added with the spec), `docs/adr/0017-manual-quota-reset.md` (Status `Accepted`), `docs/adr/0005-token-quotas-utc-windows.md` and `docs/adr/0010-quota-reset-schedule.md` (Status line: `Amended by 0017`), spec Status `Implemented`, `docs/ARCHITECTURE.md` (Indonesian: reset floor in the quota checks), `docs/FUTURE_PLANNED_FEATURES.md` (auto-approve and top-up as follow-ups), `README.md` / `README.id.md` features list.
 
 - [ ] **Step 1:** Update the files; no real domains.
 - [ ] **Step 2:** Run all gates from Global Constraints → PASS.

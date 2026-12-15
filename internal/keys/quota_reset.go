@@ -22,7 +22,7 @@ var (
 	ErrNoteTooLong = errors.New("note exceeds 500 characters")
 )
 
-// QuotaReset is one append-only reset record for a Key Quota or Model Quota row (ADR 0016).
+// QuotaReset is one append-only reset record for a Key Quota or Model Quota row (ADR 0017).
 type QuotaReset struct {
 	ID          int64     `json:"id"`
 	KeyID       string    `json:"key_id"`

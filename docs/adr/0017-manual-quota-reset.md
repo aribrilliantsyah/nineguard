@@ -1,4 +1,4 @@
-# 0016. Manual Quota Reset: a stored reset floor inside the running window
+# 0017. Manual Quota Reset: a stored reset floor inside the running window
 
 - Status: Accepted
 - Date: 2026-12-02

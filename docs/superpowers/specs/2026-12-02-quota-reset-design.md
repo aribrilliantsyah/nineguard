@@ -2,7 +2,7 @@
 
 - Date: 2026-12-02
 - Status: Implemented
-- ADR: [0016](../../adr/0016-manual-quota-reset.md)
+- ADR: [0017](../../adr/0017-manual-quota-reset.md)
 
 ## Problem
 

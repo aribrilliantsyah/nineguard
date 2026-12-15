@@ -13,7 +13,7 @@ import (
 
 const maxListResetRequests = 200
 
-// QuotaResetRequest represents a key holder's request to reset an exhausted quota row (ADR 0016).
+// QuotaResetRequest represents a key holder's request to reset an exhausted quota row (ADR 0017).
 type QuotaResetRequest struct {
 	ID        int64      `json:"id"`
 	KeyID     string     `json:"key_id"`

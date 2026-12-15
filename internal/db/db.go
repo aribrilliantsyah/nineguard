@@ -310,7 +310,7 @@ func (d *DB) migrate() error {
 	_, _ = d.Exec("ALTER TABLE api_keys ADD COLUMN quota_reset_schedule TEXT")
 	_, _ = d.Exec("ALTER TABLE api_keys ADD COLUMN quota_window_pins TEXT")
 
-	// Manual quota resets and reset requests (ADR 0016).
+	// Manual quota resets and reset requests (ADR 0017).
 	if _, err := d.Exec(`
 		CREATE TABLE IF NOT EXISTS quota_resets (
 			id            INTEGER PRIMARY KEY AUTOINCREMENT,
