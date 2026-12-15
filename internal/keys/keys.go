@@ -736,17 +736,23 @@ func (m *Manager) GetKey(id string) (*KeyInfo, error) {
 	return &ki, nil
 }
 
-// keyStatsFrom is the FROM clause shared by ListKeys and ListKeysPage: every
-// key with its all-time traffic stats, linked by traffic_logs.api_key_id.
+// keyStatsFrom is the FROM clause shared by ListKeys and ListKeysPage: every key with its
+// all-time traffic stats, linked by api_key_id, over raw traffic plus the Traffic Rollup of
+// deleted traffic (ADR 0016).
 const keyStatsFrom = `
 	FROM api_keys k
 	LEFT JOIN (
 		SELECT api_key_id,
-		       COUNT(*) AS total_requests,
-		       COALESCE(SUM(total_tokens), 0) AS total_tokens,
-		       MAX(timestamp) AS last_used_at
-		FROM traffic_logs
-		WHERE api_key_id IS NOT NULL
+		       SUM(reqs) AS total_requests,
+		       COALESCE(SUM(toks), 0) AS total_tokens,
+		       MAX(last_ts) AS last_used_at
+		FROM (
+			SELECT api_key_id, COUNT(*) AS reqs, SUM(total_tokens) AS toks, MAX(timestamp) AS last_ts
+			FROM traffic_logs WHERE api_key_id IS NOT NULL GROUP BY api_key_id
+			UNION ALL
+			SELECT api_key_id, SUM(requests), SUM(total_tokens), MAX(last_active_at)
+			FROM traffic_rollup WHERE api_key_id != char(0) GROUP BY api_key_id
+		)
 		GROUP BY api_key_id
 	) s ON s.api_key_id = k.id`
 

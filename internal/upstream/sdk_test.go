@@ -16,6 +16,7 @@ func (s *quotaSnapshotSource) SDKQuotas(_ context.Context, p providers.Provider,
 	s.calls++
 	return &ProviderQuotaResult{ProviderID: p.ID, QuotaType: "sdk", Source: "sdk", Status: "ok", ObservedAt: &s.observed}, nil
 }
+func (s *quotaSnapshotSource) ConsumeClaudeReset(context.Context, string, string, string) error { return nil }
 func TestSDKQuotaOverridesDisabledTracker(t *testing.T) {
 	m := NewManager()
 	source := &quotaSnapshotSource{observed: time.Unix(1800000000, 0)}

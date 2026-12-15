@@ -41,12 +41,14 @@ export function mount(root) {
   let heavyThreshold = 8000;
   let recordPayloads = 'disabled';
   let quotaWarnPercent = 80;
+  let payloadRetentionHours = 24;
   let costSettings = { display_currency: 'USD', effective_rate: 1.0, effective_currency: 'USD', fx_rate_manual: '', cost_visible_to_keys: true };
 
   api.get('/settings/traffic').then(s => {
     if (s && s.heavy_token_threshold > 0) heavyThreshold = s.heavy_token_threshold;
     if (s && s.record_payloads) recordPayloads = s.record_payloads;
     if (s && s.quota_warn_percent > 0) quotaWarnPercent = s.quota_warn_percent;
+    if (s && s.payload_retention_hours > 0) payloadRetentionHours = s.payload_retention_hours;
   }).catch(() => {});
 
   function reloadCostSettings() {
@@ -101,6 +103,7 @@ export function mount(root) {
       h('option', { value: 'errors_only', selected: recordPayloads === 'errors_only' }, 'Errors Only (4xx, 5xx)'),
       h('option', { value: 'all', selected: recordPayloads === 'all' }, 'All Requests')
     );
+    const keepInput = h('input', { class: 'input', type: 'number', min: '1', max: '168', step: '1', value: String(payloadRetentionHours) });
 
     formDialog({
       title: 'Traffic & Alert Thresholds',
@@ -129,7 +132,16 @@ export function mount(root) {
           node: h('div', null,
             payloadSel,
             h('p', { class: 'muted', style: { fontSize: '11.5px', margin: '4px 0 0' } },
-              'Stores request and response bodies for debugging. Capped at 512KB per body; auto-purged after 7 days.'
+              'Stores request and response bodies for debugging. Capped at 512KB per body. "All Requests" can grow to many GB; prefer Errors Only.'
+            )
+          )
+        },
+        {
+          label: 'Keep payloads (hours)',
+          node: h('div', null,
+            keepInput,
+            h('p', { class: 'muted', style: { fontSize: '11.5px', margin: '4px 0 0' } },
+              'Recorded bodies older than this are deleted every hour. 1 to 168 hours (7 days).'
             )
           )
         }
@@ -140,10 +152,13 @@ export function mount(root) {
         const pMode = payloadSel.value;
         const warn = parseInt(warnInput.value, 10);
         if (isNaN(warn) || warn < 1 || warn > 100) throw new Error('Quota warning must be between 1 and 100');
-        await api.post('/settings/traffic', { heavy_token_threshold: val, record_payloads: pMode, quota_warn_percent: warn });
+        const keep = parseInt(keepInput.value, 10);
+        if (isNaN(keep) || keep < 1 || keep > 168) throw new Error('Keep payloads must be between 1 and 168 hours');
+        await api.post('/settings/traffic', { heavy_token_threshold: val, record_payloads: pMode, quota_warn_percent: warn, payload_retention_hours: keep });
         quotaWarnPercent = warn;
         heavyThreshold = val;
         recordPayloads = pMode;
+        payloadRetentionHours = keep;
         toast('Traffic settings updated', 'ok');
         renderRows();
       }

@@ -63,6 +63,9 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	args = append(args, endDate.UTC().Format("2006-01-02 15:04:05"))
 
 	whereClause := "WHERE " + strings.Join(conditions, " AND ")
+	// Raw traffic + Traffic Rollup (ADR 0016). Sessions and the peak hour need per-request
+	// timestamps, so they read raw rows only (whereClause on traffic_logs).
+	usage, usageArgs := usageFrom(strings.Join(conditions, " AND "), args)
 
 	summary := &UsageSummary{
 		Range:    rng,
@@ -77,26 +80,25 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	// 1. Overall Aggregates Query
 	aggQuery := fmt.Sprintf(`
 		SELECT
-			COUNT(*),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN total_tokens ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN prompt_tokens ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN completion_tokens ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN cache_read_tokens ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN cache_write_tokens ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN reasoning_tokens ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 AND usage_estimated = 1 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN cost_usd ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 AND cost_usd IS NULL THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN thinking_requested = 1 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN thinking_delivered = 1 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN thinking_requested = 1 AND thinking_delivered = 0 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN model_fallback = 1 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(requests), 0),
+			COALESCE(SUM(ok_requests), 0),
+			COALESCE(SUM(error_requests + blocked_requests), 0),
+			COALESCE(SUM(ok_total_tokens), 0),
+			COALESCE(SUM(ok_prompt_tokens), 0),
+			COALESCE(SUM(ok_completion_tokens), 0),
+			COALESCE(SUM(ok_cache_read_tokens), 0),
+			COALESCE(SUM(ok_cache_write_tokens), 0),
+			COALESCE(SUM(ok_reasoning_tokens), 0),
+			COALESCE(SUM(estimated_requests), 0),
+			COALESCE(SUM(ok_cost_usd), 0),
+			COALESCE(SUM(unpriced_requests), 0),
+			COALESCE(SUM(thinking_requested), 0),
+			COALESCE(SUM(thinking_delivered), 0),
+			COALESCE(SUM(thinking_lost), 0),
+			COALESCE(SUM(fallbacks), 0),
 			MIN(timestamp)
-		FROM traffic_logs
-		%s
-	`, whereClause)
+		FROM %s
+	`, usage)
 
 	var totalReqs, okReqs, errReqs int64
 	var promptToks, compToks, totalToks, cacheRead, cacheWrite, reasoningToks int64
@@ -105,7 +107,7 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	var thinkReq, thinkDel, thinkLost, fallbacks int64
 	var minTs sql.NullString
 
-	err := m.db.QueryRow(aggQuery, args...).Scan(
+	err := m.db.QueryRow(aggQuery, usageArgs...).Scan(
 		&totalReqs, &okReqs, &errReqs,
 		&totalToks, &promptToks, &compToks,
 		&cacheRead, &cacheWrite, &reasoningToks,
@@ -141,8 +143,14 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	}
 	summary.Fallbacks = fallbacks
 
-	if rng == "all" && minTs.Valid && len(minTs.String) >= 10 {
-		summary.From = minTs.String[:10]
+	// First request's local date. Summarized days carry their local start instant as timestamp,
+	// so converting to loc gives the same date for raw and summarized history.
+	if rng == "all" && minTs.Valid {
+		if v := timeutil.NormalizeSQLiteTime(minTs.String); v != "" {
+			if first, err := time.Parse(time.RFC3339, v); err == nil {
+				summary.From = first.In(loc).Format("2006-01-02")
+			}
+		}
 	}
 
 	// 2. Inferred Sessions Query
@@ -173,11 +181,11 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	// 3. Active Days Query
 	activeDaysQuery := fmt.Sprintf(`
 		SELECT COUNT(DISTINCT strftime('%%Y-%%m-%%d', datetime(timestamp, ?)))
-		FROM traffic_logs
-		%s
-	`, whereClause)
+		FROM %s
+	`, usage)
 	activeDaysArgs := append([]any{offsetMod}, args...)
-	_ = m.db.QueryRow(activeDaysQuery, activeDaysArgs...).Scan(&summary.ActiveDays)
+	usageDayArgs := append([]any{offsetMod}, usageArgs...)
+	_ = m.db.QueryRow(activeDaysQuery, usageDayArgs...).Scan(&summary.ActiveDays)
 
 	// 4. Peak Hour Query
 	peakHourQuery := fmt.Sprintf(`
@@ -202,16 +210,16 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 
 	// 5. Favorite Model Query
 	favModelQuery := fmt.Sprintf(`
-		SELECT COALESCE(NULLIF(model_id, ''), model) AS mdl, SUM(total_tokens) AS toks
-		FROM traffic_logs
-		%s AND status_code < 400
+		SELECT COALESCE(NULLIF(model_id, ''), model) AS mdl, SUM(ok_total_tokens) AS toks
+		FROM %s
+		WHERE ok_requests > 0
 		GROUP BY mdl
 		ORDER BY toks DESC
 		LIMIT 1
-	`, whereClause)
+	`, usage)
 	var favMdl string
 	var favToks int64
-	if err := m.db.QueryRow(favModelQuery, args...).Scan(&favMdl, &favToks); err == nil {
+	if err := m.db.QueryRow(favModelQuery, usageArgs...).Scan(&favMdl, &favToks); err == nil {
 		summary.FavoriteModel = favMdl
 	}
 
@@ -257,16 +265,15 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	dailyQuery := fmt.Sprintf(`
 		SELECT
 			strftime('%%Y-%%m-%%d', datetime(timestamp, ?)) AS d,
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status_code < 400 THEN total_tokens ELSE 0 END), 0),
-			SUM(CASE WHEN status_code < 400 THEN cost_usd ELSE NULL END)
-		FROM traffic_logs
-		%s
+			COALESCE(SUM(ok_requests), 0),
+			COALESCE(SUM(ok_total_tokens), 0),
+			SUM(ok_cost_usd)
+		FROM %s
 		GROUP BY d
 		ORDER BY d ASC
-	`, whereClause)
+	`, usage)
 
-	dRows, err := m.db.Query(dailyQuery, activeDaysArgs...)
+	dRows, err := m.db.Query(dailyQuery, usageDayArgs...)
 	if err == nil {
 		for dRows.Next() {
 			var d string
@@ -301,19 +308,19 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 	modelsQuery := fmt.Sprintf(`
 		SELECT
 			COALESCE(NULLIF(model_id, ''), model) AS mdl,
-			COALESCE(SUM(prompt_tokens), 0),
-			COALESCE(SUM(completion_tokens), 0),
-			COALESCE(SUM(total_tokens), 0),
-			COALESCE(SUM(cache_read_tokens), 0),
-			COALESCE(SUM(cache_write_tokens), 0),
-			SUM(cost_usd)
-		FROM traffic_logs
-		%s AND status_code < 400
+			COALESCE(SUM(ok_prompt_tokens), 0),
+			COALESCE(SUM(ok_completion_tokens), 0),
+			COALESCE(SUM(ok_total_tokens), 0),
+			COALESCE(SUM(ok_cache_read_tokens), 0),
+			COALESCE(SUM(ok_cache_write_tokens), 0),
+			SUM(ok_cost_usd)
+		FROM %s
+		WHERE ok_requests > 0
 		GROUP BY mdl
-		ORDER BY SUM(total_tokens) DESC
-	`, whereClause)
+		ORDER BY SUM(ok_total_tokens) DESC
+	`, usage)
 
-	mRows, err := m.db.Query(modelsQuery, args...)
+	mRows, err := m.db.Query(modelsQuery, usageArgs...)
 	if err == nil {
 		var rank int
 		var otherPoint *ModelUsagePoint
@@ -383,14 +390,14 @@ func (m *Manager) GetUsageSummary(keyID string, rng string, loc *time.Location, 
 			SELECT
 				COALESCE(NULLIF(model_id, ''), model) AS mdl,
 				strftime('%%Y-%%m-%%d', datetime(timestamp, ?)) AS d,
-				COALESCE(SUM(total_tokens), 0)
-			FROM traffic_logs
-			%s AND status_code < 400
+				COALESCE(SUM(ok_total_tokens), 0)
+			FROM %s
+			WHERE ok_requests > 0
 			GROUP BY mdl, d
 			ORDER BY d ASC
-		`, whereClause)
+		`, usage)
 
-		mdRows, err := m.db.Query(modelDailyQuery, activeDaysArgs...)
+		mdRows, err := m.db.Query(modelDailyQuery, usageDayArgs...)
 		if err == nil {
 			for mdRows.Next() {
 				var mdl, d string

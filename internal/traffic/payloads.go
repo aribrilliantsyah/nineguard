@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -109,16 +110,56 @@ func (m *Manager) GetPayload(trafficID int64) (*PayloadEntry, error) {
 	return &p, nil
 }
 
+// PurgeOldPayloads deletes payloads older than maxAge in batches, so a large purge never
+// needs WAL room for the whole delete.
 func (m *Manager) PurgeOldPayloads(maxAge time.Duration) (int64, error) {
 	if m == nil || m.db == nil {
 		return 0, nil
 	}
 	cutoff := time.Now().UTC().Add(-maxAge).Format("2006-01-02 15:04:05")
-	res, err := m.db.Exec("DELETE FROM traffic_payloads WHERE created_at < datetime(?)", cutoff)
-	if err != nil {
-		return 0, err
+	var total int64
+	for {
+		res, err := m.db.Exec("DELETE FROM traffic_payloads WHERE traffic_id IN (SELECT traffic_id FROM traffic_payloads WHERE created_at < datetime(?) LIMIT 2000)", cutoff)
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		_, _ = m.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		if n < 2000 {
+			return total, nil
+		}
 	}
-	return res.RowsAffected()
+}
+
+// Payload Retention bounds, in hours: payloads exist for inspection and replay, not history.
+const (
+	MinPayloadRetentionHours     = 1
+	MaxPayloadRetentionHours     = 168
+	DefaultPayloadRetentionHours = 24
+)
+
+// GetPayloadRetentionHours returns how long recorded payloads are kept.
+func (m *Manager) GetPayloadRetentionHours() int {
+	if m == nil || m.db == nil {
+		return DefaultPayloadRetentionHours
+	}
+	var v string
+	_ = m.db.QueryRow("SELECT value FROM settings WHERE key = 'payload_retention_hours'").Scan(&v)
+	if n, err := strconv.Atoi(v); err == nil && n >= MinPayloadRetentionHours && n <= MaxPayloadRetentionHours {
+		return n
+	}
+	return DefaultPayloadRetentionHours
+}
+
+// SetPayloadRetentionHours stores the payload retention, 1 to 168 hours.
+func (m *Manager) SetPayloadRetentionHours(h int) error {
+	if h < MinPayloadRetentionHours || h > MaxPayloadRetentionHours {
+		return fmt.Errorf("payload_retention_hours must be between %d and %d", MinPayloadRetentionHours, MaxPayloadRetentionHours)
+	}
+	_, err := m.db.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('payload_retention_hours', ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`, strconv.Itoa(h))
+	return err
 }
 
 func (m *Manager) GetRecordPayloadsSetting() string {

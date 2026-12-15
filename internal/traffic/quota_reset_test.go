@@ -192,3 +192,33 @@ func TestResetTimesAndScopeID(t *testing.T) {
 		t.Errorf("modelTimes = %v", modelTimes)
 	}
 }
+
+// Rolled-up days (ADR 0016) obey the reset floor too: a day that started before the reset is
+// left out, a later day counts. Raw rows after the reset still count.
+func TestQuotaResetFloorAppliesToRollup(t *testing.T) {
+	d, err := db.InitDB(":memory:")
+	if err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	defer d.Close()
+
+	if _, err := d.Exec(`INSERT INTO traffic_rollup (day, day_start, api_key_id, model, model_id, total_tokens) VALUES
+		('2026-10-01', '2026-10-01 00:00:00', 'k', 'm', 'p/m', 400),
+		('2026-10-20', '2026-10-20 00:00:00', 'k', 'm', 'p/m', 50)`); err != nil {
+		t.Fatalf("insert rollup: %v", err)
+	}
+	insertTokens(t, d, "k", "p/m", 7, "2026-12-02 11:00:00")
+	insertReset(t, d, "k", "key", "", "2026-10-10 00:00:00")
+	insertReset(t, d, "k", "model", "p/m", "2026-10-10 00:00:00")
+
+	now := ts("2026-12-02T12:00:00Z")
+	if got, _, err := traffic.GetQuotaUsage(d, "k", "total", traffic.ResetRule{}, now); err != nil || got != 57 {
+		t.Errorf("GetQuotaUsage = %d (%v), want 57", got, err)
+	}
+	if got, _, err := traffic.GetModelQuotaUsage(d, "k", "p/m", "total", traffic.ResetRule{}, now); err != nil || got != 57 {
+		t.Errorf("GetModelQuotaUsage = %d (%v), want 57", got, err)
+	}
+	if m, err := traffic.GetModelUsageSince(d, "k", time.Unix(0, 0)); err != nil || m["p/m"] != 57 {
+		t.Errorf("GetModelUsageSince = %v (%v), want p/m:57", m, err)
+	}
+}

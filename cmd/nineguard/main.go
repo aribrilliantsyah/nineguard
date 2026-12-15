@@ -22,6 +22,7 @@ import (
 	"nineguard/internal/db"
 	"nineguard/internal/handler"
 	"nineguard/internal/keys"
+	"nineguard/internal/maintenance"
 	"nineguard/internal/models"
 	"nineguard/internal/plugins"
 	"nineguard/internal/pricing"
@@ -170,6 +171,7 @@ func main() {
 	instanceID := database.GetInstanceID()
 	revProxy.SetInstanceID(instanceID)
 	h.SetInstanceID(instanceID)
+	h.SetMaintenance(maintenance.NewManager(database))
 	// Key allow lists skip Removed Models, so refresh them after each sync (ADR 0006).
 	modelsMgr.SetOnSynced(keysMgr.ReloadGroupCache)
 
@@ -350,6 +352,10 @@ func main() {
 	mux.HandleFunc("GET /api/v1/logs/export", h.ExportSystemLogs)
 	mux.HandleFunc("GET /api/v1/logs/sources", h.GetSystemLogSources)
 
+	mux.HandleFunc("GET /api/v1/database/stats", h.GetDatabaseStats)
+	mux.HandleFunc("GET /api/v1/database/backup", h.BackupDatabase)
+	mux.HandleFunc("POST /api/v1/database/prune", h.PruneDatabase)
+
 	mux.HandleFunc("GET /api/v1/keys", h.ListKeys)
 	mux.HandleFunc("POST /api/v1/keys", h.CreateKey)
 	mux.HandleFunc("PUT /api/v1/keys/{id}", h.UpdateKey)
@@ -471,14 +477,19 @@ func main() {
 		slog.Info("NineGuard started", "port", cfg.Port, "auth", cfg.AuthEnabled)
 	}
 
-	// Background worker: auto-purge payloads older than 7 days every 12 hours
+	// Background worker: purge payloads older than the Payload Retention (default 24 h),
+	// at startup and then hourly.
 	go func() {
-		ticker := time.NewTicker(12 * time.Hour)
+		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
-		for range ticker.C {
-			if deleted, err := trafficMgr.PurgeOldPayloads(7 * 24 * time.Hour); err == nil && deleted > 0 {
+		for {
+			keep := time.Duration(trafficMgr.GetPayloadRetentionHours()) * time.Hour
+			if deleted, err := trafficMgr.PurgeOldPayloads(keep); err != nil {
+				slog.Warn("payload purge failed", "error", err)
+			} else if deleted > 0 {
 				slog.Info("purged expired traffic payloads", "deleted", deleted)
 			}
+			<-ticker.C
 		}
 	}()
 

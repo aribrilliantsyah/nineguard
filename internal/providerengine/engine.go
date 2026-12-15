@@ -42,6 +42,7 @@ type Engine struct {
 	done                                   chan error
 	sessionMu                              sync.Mutex
 	sessions                               map[string]*loginState
+	grants                                 *claudeGrantCache // Claude reset grants per account
 }
 
 func New(d *db.DB, dataDir string) (*Engine, error) {

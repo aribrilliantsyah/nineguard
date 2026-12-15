@@ -47,9 +47,6 @@
 
   --radius: 10px;
   --radius-sm: 6px;
-  --tok-fresh: #2563eb;
-  --tok-cache: var(--muted);
-  --tok-out: #16a34a;
   --font: "NineGuard Mono", "JetBrainsMono Nerd Font Mono", "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -85,10 +82,6 @@
   --th-gemini-bd: rgb(56 189 248 / .45); --th-gemini-bg: rgb(56 189 248 / .04);
   --th-gpt-bd: rgb(52 211 153 / .45);    --th-gpt-bg: rgb(52 211 153 / .04);
   --th-ag-bd: rgb(167 139 250 / .45);    --th-ag-bg: rgb(167 139 250 / .04);
-
-  --tok-fresh: #60a5fa;
-  --tok-cache: var(--muted);
-  --tok-out: #34d399;
 
   color-scheme: dark;
 }
@@ -1587,36 +1580,31 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--tok-fresh);
-  flex: none;
-}
-.tok-dot-cache {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tok-cache);
+  background: #3b82f6;
   flex: none;
 }
 .tok-dot-out {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--tok-out);
+  background: #10b981;
   flex: none;
 }
 
-.tok-in,
-.tok-fresh {
-  color: var(--tok-fresh);
+.tok-in {
+  color: #2563eb;
   font-weight: 600;
 }
-.tok-cache {
-  color: var(--tok-cache);
-  font-weight: 600;
+[data-theme="dark"] .tok-in {
+  color: #60a5fa;
 }
+
 .tok-out {
-  color: var(--tok-out);
+  color: #16a34a;
   font-weight: 600;
+}
+[data-theme="dark"] .tok-out {
+  color: #34d399;
 }
 
 .token-ratio-bar {
@@ -1628,54 +1616,35 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   overflow: hidden;
 }
 .token-ratio-prompt {
-  background: var(--tok-fresh);
+  background: #3b82f6;
   height: 100%;
   transition: width .2s ease;
+}
+[data-theme="dark"] .token-ratio-prompt {
+  background: #60a5fa;
 }
 .token-ratio-comp {
-  background: var(--tok-out);
+  background: #10b981;
   height: 100%;
   transition: width .2s ease;
+}
+[data-theme="dark"] .token-ratio-comp {
+  background: #34d399;
 }
 
-.tok-bar {
-  display: flex;
-  width: 100%;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--border);
-  overflow: hidden;
-}
-.tok-bar-fresh {
-  background: var(--tok-fresh);
-  height: 100%;
-  min-width: 2px;
-  transition: width .2s ease;
-}
-.tok-bar-cache {
-  background: var(--tok-cache);
-  height: 100%;
-  min-width: 2px;
-  transition: width .2s ease;
-}
-.tok-bar-out {
-  background: var(--tok-out);
-  height: 100%;
-  min-width: 2px;
-  transition: width .2s ease;
-}
-
-.report-list {
-  container-type: inline-size;
-}
-.report-grid {
+/* Usage report list: header and every row share one grid, so name, tokens, cost, requests,
+   latency, share and action line up as table columns whatever the name's length. */
+.report-list-header,
+.breakdown-header {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) 170px 120px 110px 72px 100px 96px;
-  column-gap: 12px;
-  align-items: start;
+  grid-template-columns: minmax(220px, 1fr) 150px 130px 105px 80px 120px 110px;
+  align-items: center;
+  column-gap: 20px;
+  padding: 12px 18px;
 }
 .report-list-header {
-  padding: 8px 18px;
+  padding-top: 8px;
+  padding-bottom: 8px;
   margin-bottom: 6px;
   font-size: 11px;
   font-weight: 600;
@@ -1683,188 +1652,26 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+.breakdown-header { cursor: pointer; background: var(--panel); }
+.breakdown-header.expanded { background: var(--hover); border-bottom: 1px solid var(--border); }
+.breakdown-header > .col-entity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.breakdown-header > .col-entity > * { flex: none; }
+/* The name shrinks only after the masked key (entity-sub) has given up its space. */
+.breakdown-header > .col-entity > .entity-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.breakdown-header > .col-entity > .entity-sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-list-header .sub-hdr {
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 500;
   color: var(--muted);
   text-transform: none;
   letter-spacing: 0;
 }
-
-.breakdown-card {
-  margin-bottom: 10px;
-  overflow: hidden;
-}
-.breakdown-header {
-  padding: 12px 18px;
-  cursor: pointer;
-  background: var(--panel);
-}
-.breakdown-card.is-expanded .breakdown-header {
-  background: var(--hover);
-  border-bottom: 1px solid var(--border);
-}
-/* .report-grid top-aligns cells (1 to 3 lines each) so every primary value sits on one line;
-   in rows the name and the action stay vertically centred. */
-.breakdown-header > .rg-entity,
-.breakdown-header > .rg-action {
-  align-self: center;
-}
-.rg-entity {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.breakdown-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  background: none;
-  border: 0;
-  padding: 2px 4px;
-  margin: -2px -4px;
-  border-radius: var(--radius-sm);
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-.breakdown-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.breakdown-toggle .icon {
-  flex: none;
-  color: var(--muted);
-}
-.rg-name {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.rg-key-code {
-  font-size: 12px;
-  color: var(--muted);
-  flex: none;
-  white-space: nowrap;
-}
-.rg-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-}
-.rg-val {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--text);
-  line-height: 1.3;
-}
-.rg-sub {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.35;
-  margin-top: 2px;
-}
-.rg-tokens-split {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  white-space: nowrap;
-  font-size: 11px;
-  line-height: 1.35;
-  margin-top: 2px;
-  margin-bottom: 4px;
-}
-.rg-req-split {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  white-space: nowrap;
-  font-size: 11px;
-  margin-top: 2px;
-}
-.rg-req-ok { color: var(--ok); font-weight: 600; }
-.rg-req-blk { color: var(--danger); font-weight: 600; }
-.rg-share {
-  text-align: left;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-}
-.rg-share-val {
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.3;
-  /* Same height as the token split line above the token bar, so both bars line up. */
-  margin-bottom: calc(2px + 11px * 1.35 + 4px);
-}
-.rg-share-track {
-  width: 100%;
-  height: 5px;
-  background: var(--border);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.rg-share-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 3px;
-}
-.rg-action {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-}
-
-@container (max-width: 978px) {
-  .report-list-header {
-    display: none;
-  }
-  .breakdown-header.report-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
-    padding: 12px 14px;
-    align-items: start;
-  }
-  .breakdown-header .rg-entity {
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-  }
-  .breakdown-header .rg-num,
-  .breakdown-header .rg-share {
-    text-align: left;
-  }
-  .breakdown-header .rg-num::before,
-  .breakdown-header .rg-share::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-    margin-bottom: 3px;
-  }
-  .breakdown-header .rg-tokens-split,
-  .breakdown-header .rg-req-split {
-    justify-content: flex-start;
-  }
-  .breakdown-header .rg-action {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
-  .breakdown-header .rg-share-val {
-    margin-bottom: 4px;
-  }
-}
+/* The metrics wrapper contributes its children straight to the row grid. */
+.breakdown-metrics { display: contents; font-size: 12px; }
+.metric-col-tokens, .metric-col-cost, .metric-col-requests, .metric-col-latency { text-align: right; min-width: 0; }
+.metric-col-share { min-width: 0; }
+.col-action { display: flex; justify-content: flex-end; }
+.report-list-header .col-action { justify-content: flex-end; }
 
 /* ── Tab Navigation (IDE / Agent Snippets) ── */
 .tab-nav {
@@ -2199,6 +2006,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .log-table { overflow-x: auto; }
   .log-table:not(.traffic-table) .log-head, .log-table:not(.traffic-table) .row { min-width: 420px; }
   .toolbar .sep { display: none; }
+}
+
+/* ── Phones: usage report rows become identity line, 2x2 metrics, action ── */
+@media (max-width: 860px) {
+  .report-list-header { display: none; }
+  .breakdown-header { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 14px; }
+  .breakdown-header > .col-entity { flex: 1 1 100%; flex-wrap: wrap; }
+  .breakdown-header > .breakdown-metrics {
+    flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start;
+  }
+  .breakdown-metrics .metric-col-tokens > div, .breakdown-metrics .metric-col-requests > div { justify-content: flex-start !important; }
+  .breakdown-metrics .metric-col-tokens, .breakdown-metrics .metric-col-cost, .breakdown-metrics .metric-col-requests, .breakdown-metrics .metric-col-latency { text-align: left; }
+  .breakdown-header > .col-action { flex: 1 1 100%; justify-content: flex-start; }
 }
 
 /* ── Print / PDF documents ──
@@ -2663,6 +2483,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .uq-prov .banner { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px; border-radius: var(--radius-sm); font-size: 11.5px; line-height: 1.45; }
 .uq-prov .banner .icon { flex: none; width: 13px; height: 13px; margin-top: 2px; }
 .uq-prov .banner.err { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+.uq-prov .banner { min-width: 0; overflow-wrap: anywhere; }
+.uq-err > span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .uq-empty-note { margin: 0; font-size: 11.5px; color: var(--muted); }
 .uq-warn { display: inline-flex; vertical-align: middle; color: var(--lvt-warn); }
 .uq-warn .icon { width: 12px; height: 12px; }

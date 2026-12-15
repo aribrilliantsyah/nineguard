@@ -1672,6 +1672,8 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 		loc = time.UTC
 	}
 	dateFilter, dateFilterArgs := buildDateFilter(period, startDate, endDate, loc)
+	// Raw traffic + Traffic Rollup of deleted traffic (ADR 0016); aliased t below.
+	usage, usageArgs := usageFrom(dateFilter, dateFilterArgs)
 
 	report := &UsageReport{
 		Period:          period,
@@ -1683,8 +1685,8 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 
 	// 1. Overall Aggregates
 	aggQuery := fmt.Sprintf(`
-		SELECT 
-			COUNT(*),
+		SELECT
+			COALESCE(SUM(requests), 0),
 			COALESCE(SUM(total_tokens), 0),
 			COALESCE(SUM(prompt_tokens), 0),
 			COALESCE(SUM(completion_tokens), 0),
@@ -1692,12 +1694,11 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 			COALESCE(SUM(cache_write_tokens), 0),
 			COALESCE(SUM(tokens_saved), 0),
 			COALESCE(SUM(cost_usd), 0),
-			COALESCE(SUM(CASE WHEN cost_usd IS NULL AND status_code < 400 THEN 1 ELSE 0 END), 0)
-		FROM traffic_logs
-		WHERE %s
-	`, dateFilter)
+			COALESCE(SUM(unpriced_requests), 0)
+		FROM %s
+	`, usage)
 
-	_ = m.db.QueryRow(aggQuery, dateFilterArgs...).Scan(
+	_ = m.db.QueryRow(aggQuery, usageArgs...).Scan(
 		&report.TotalRequests,
 		&report.TotalTokens,
 		&report.PromptTokens,
@@ -1724,16 +1725,15 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 			COALESCE(SUM(t.completion_tokens), 0) AS c_toks,
 			COALESCE(SUM(t.cache_read_tokens), 0) AS cr_toks,
 			COALESCE(SUM(t.cache_write_tokens), 0) AS cw_toks,
-			COUNT(*) AS reqs,
+			COALESCE(SUM(t.requests), 0) AS reqs,
 			COALESCE(SUM(t.cost_usd), 0) AS cost,
-			COALESCE(SUM(CASE WHEN t.cost_usd IS NULL AND t.status_code < 400 THEN 1 ELSE 0 END), 0) AS unpriced
-		FROM traffic_logs t%s
-		WHERE %s
+			COALESCE(SUM(t.unpriced_requests), 0) AS unpriced
+		FROM %s t%s
 		GROUP BY g, mdl
 		ORDER BY tot_toks DESC
-	`, keyGroupExpr, keyNameExpr, keyJoin, dateFilter)
+	`, keyGroupExpr, keyNameExpr, usage, keyJoin)
 
-	crossRows, err := m.db.Query(crossQuery, dateFilterArgs...)
+	crossRows, err := m.db.Query(crossQuery, usageArgs...)
 	if err == nil {
 		defer crossRows.Close()
 		for crossRows.Next() {
@@ -1788,21 +1788,20 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 			COALESCE(SUM(t.completion_tokens), 0) AS c_toks,
 			COALESCE(SUM(t.cache_read_tokens), 0) AS cr_toks,
 			COALESCE(SUM(t.cache_write_tokens), 0) AS cw_toks,
-			COUNT(*) AS tot_reqs,
-			COALESCE(SUM(CASE WHEN t.status_code >= 200 AND t.status_code < 400 THEN 1 ELSE 0 END), 0) AS ok_reqs,
-			COALESCE(SUM(CASE WHEN t.status_code >= 400 AND t.status_code != 403 THEN 1 ELSE 0 END), 0) AS err_reqs,
-			COALESCE(SUM(CASE WHEN t.status_code = 403 THEN 1 ELSE 0 END), 0) AS blk_reqs,
-			COALESCE(ROUND(AVG(t.duration_ms)), 0) AS avg_dur,
+			COALESCE(SUM(t.requests), 0) AS tot_reqs,
+			COALESCE(SUM(t.ok_requests), 0) AS ok_reqs,
+			COALESCE(SUM(t.error_requests), 0) AS err_reqs,
+			COALESCE(SUM(t.blocked_requests), 0) AS blk_reqs,
+			COALESCE(ROUND(CAST(SUM(t.duration_ms_sum) AS REAL) / NULLIF(SUM(t.requests), 0)), 0) AS avg_dur,
 			COALESCE(SUM(t.tokens_saved), 0) AS tok_saved,
 			COALESCE(SUM(t.cost_usd), 0) AS cost,
-			COALESCE(SUM(CASE WHEN t.cost_usd IS NULL AND t.status_code < 400 THEN 1 ELSE 0 END), 0) AS unpriced
-		FROM traffic_logs t%s
-		WHERE %s
+			COALESCE(SUM(t.unpriced_requests), 0) AS unpriced
+		FROM %s t%s
 		GROUP BY g
 		ORDER BY tot_toks DESC, tot_reqs DESC
-	`, keyGroupExpr, keyNameExpr, keyJoin, dateFilter)
+	`, keyGroupExpr, keyNameExpr, usage, keyJoin)
 
-	kRows, err := m.db.Query(keysQuery, dateFilterArgs...)
+	kRows, err := m.db.Query(keysQuery, usageArgs...)
 	if err == nil {
 		defer kRows.Close()
 		for kRows.Next() {
@@ -1845,21 +1844,20 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 			COALESCE(SUM(t.completion_tokens), 0) as c_toks,
 			COALESCE(SUM(t.cache_read_tokens), 0) as cr_toks,
 			COALESCE(SUM(t.cache_write_tokens), 0) as cw_toks,
-			COUNT(t.id) as tot_reqs,
-			COALESCE(SUM(CASE WHEN t.status_code >= 200 AND t.status_code < 400 THEN 1 ELSE 0 END), 0) as ok_reqs,
-			COALESCE(SUM(CASE WHEN t.status_code >= 400 AND t.status_code != 403 THEN 1 ELSE 0 END), 0) as err_reqs,
-			COALESCE(SUM(CASE WHEN t.status_code = 403 THEN 1 ELSE 0 END), 0) as blk_reqs,
-			COALESCE(ROUND(AVG(t.duration_ms)), 0) as avg_dur,
+			COALESCE(SUM(t.requests), 0) as tot_reqs,
+			COALESCE(SUM(t.ok_requests), 0) as ok_reqs,
+			COALESCE(SUM(t.error_requests), 0) as err_reqs,
+			COALESCE(SUM(t.blocked_requests), 0) as blk_reqs,
+			COALESCE(ROUND(CAST(SUM(t.duration_ms_sum) AS REAL) / NULLIF(SUM(t.requests), 0)), 0) as avg_dur,
 			COALESCE(SUM(t.cost_usd), 0) as cost,
-			COALESCE(SUM(CASE WHEN t.cost_usd IS NULL AND t.status_code < 400 THEN 1 ELSE 0 END), 0) as unpriced
-		FROM traffic_logs t
+			COALESCE(SUM(t.unpriced_requests), 0) as unpriced
+		FROM %s t
 		LEFT JOIN models m ON COALESCE(NULLIF(t.model_id, ''), t.model) = m.id COLLATE NOCASE
-		WHERE %s
 		GROUP BY mdl
 		ORDER BY tot_toks DESC, tot_reqs DESC
-	`, dateFilter)
+	`, usage)
 
-	mRows, err := m.db.Query(modelsQuery, dateFilterArgs...)
+	mRows, err := m.db.Query(modelsQuery, usageArgs...)
 	if err == nil {
 		defer mRows.Close()
 		for mRows.Next() {
@@ -1934,13 +1932,14 @@ func (m *Manager) GetUsageReports(period, startDate, endDate string, loc *time.L
 }
 
 // lastActiveBy returns MAX(timestamp) over all traffic (no period filter, all
-// status codes) grouped by groupExpr, normalized to RFC 3339 UTC. traffic_logs
-// is aliased t and join is appended after it. Both arguments must be trusted
-// constants, never user input.
+// status codes) grouped by groupExpr, normalized to RFC 3339 UTC, over raw traffic and the
+// Traffic Rollup. The usage source is aliased t and join is appended after it. Both arguments
+// must be trusted constants, never user input.
 func (m *Manager) lastActiveBy(groupExpr, join string) map[string]*string {
 	out := make(map[string]*string)
+	usage, args := usageFrom("", nil)
 	rows, err := m.db.Query(fmt.Sprintf(
-		"SELECT %s AS g, MAX(t.timestamp) FROM traffic_logs t%s GROUP BY g", groupExpr, join))
+		"SELECT %s AS g, MAX(t.last_at) FROM %s t%s GROUP BY g", groupExpr, usage, join), args...)
 	if err != nil {
 		return out
 	}

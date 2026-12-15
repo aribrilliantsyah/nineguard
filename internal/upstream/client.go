@@ -197,10 +197,17 @@ func (m *Manager) GetProviderQuotas(ctx context.Context, p providers.Provider, f
 	return res, err
 }
 
-// ConsumeReset delegates to router9 adapter and invalidates provider cache.
+// ConsumeReset spends one upstream reset: Claude grants of embedded OAuth accounts directly,
+// otherwise through the 9router adapter. Invalidates the provider cache on success.
 func (m *Manager) ConsumeReset(ctx context.Context, p providers.Provider, connectionID, providerKind, grantID string) error {
+	if p.Backend == "cliproxy" {
+		if m.sdk == nil || p.Family != "claude" {
+			return fmt.Errorf("quota resets are only supported for Claude OAuth accounts")
+		}
+		return m.sdk.ConsumeClaudeReset(ctx, p.ID, connectionID, grantID)
+	}
 	if p.QuotaType != "9router" {
-		return fmt.Errorf("quota resets are only supported for 9router providers")
+		return fmt.Errorf("quota resets are only supported for 9router providers and Claude OAuth accounts")
 	}
 	err := m.router9.ConsumeReset(ctx, p, connectionID, providerKind, grantID)
 	if err == nil {

@@ -65,7 +65,7 @@ async function request(method, path, { params, body, timeout = 12000 } = {}) {
 
 export const api = {
   get: (path, params) => request('GET', path, { params: withTZ(params) }),
-  post: (path, body = {}) => request('POST', path, { body }),
+  post: (path, body = {}, { timeout } = {}) => request('POST', path, { body, timeout }),
   put: (path, body = {}) => request('PUT', path, { body }),
   patch: (path, body = {}) => request('PATCH', path, { body }),
   del: (path, params) => request('DELETE', path, { params }),

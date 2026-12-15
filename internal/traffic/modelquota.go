@@ -10,15 +10,14 @@ import (
 	"nineguard/internal/timeutil"
 )
 
-// GetModelQuotaUsage sums tokens a key used on one resolved Model ID inside the period's current Quota Window (the key's schedule and Transitional Windows, ADR 0010).
+// GetModelQuotaUsage sums tokens a key used on one resolved Model ID inside the period's current Quota Window (the key's schedule and Transitional Windows, ADR 0010), over raw traffic plus the Traffic Rollup (ADR 0016).
 func GetModelQuotaUsage(d *db.DB, keyID, modelID, period string, rule ResetRule, now time.Time) (int64, time.Time, error) {
 	start, resetAt := CalcQuotaWindow(period, rule, now)
+	usage, args := usageFrom(`api_key_id = ? AND model_id = ?
+		AND timestamp >= MAX(?, COALESCE((SELECT MAX(reset_at) FROM quota_resets WHERE api_key_id = ? AND scope = 'model' AND model_id = lower(?)), ''))`,
+		[]any{keyID, modelID, start.UTC().Format(timeutil.SQLiteLayout), keyID, modelID})
 	var n int64
-	err := d.QueryRow(`SELECT COALESCE(SUM(total_tokens),0) FROM traffic_logs
-		WHERE api_key_id = ? AND model_id = ?
-		  AND timestamp >= MAX(?, COALESCE((SELECT MAX(reset_at) FROM quota_resets WHERE api_key_id = ? AND scope = 'model' AND model_id = lower(?)), ''))`,
-		keyID, modelID, start.UTC().Format(timeutil.SQLiteLayout), keyID, modelID).Scan(&n)
-	if err != nil {
+	if err := d.QueryRow("SELECT COALESCE(SUM(total_tokens),0) FROM "+usage, args...).Scan(&n); err != nil {
 		return 0, resetAt, fmt.Errorf("query model quota usage: %w", err)
 	}
 	return n, resetAt, nil
@@ -31,20 +30,21 @@ func (m *Manager) GetModelQuotaUsage(keyID, modelID, period string, rule ResetRu
 	return GetModelQuotaUsage(m.db, keyID, modelID, period, rule, now)
 }
 
-// GetModelUsageSince sums tokens per model_id since start (keys lowercased).
-// One query per key and window, however many Model Quotas the key has.
+// GetModelUsageSince sums tokens per model_id since start (keys lowercased), over raw traffic
+// plus the Traffic Rollup. One query per key and window, however many Model Quotas the key has.
 func GetModelUsageSince(d *db.DB, keyID string, start time.Time) (map[string]int64, error) {
-	rows, err := d.Query(`SELECT t.model_id, COALESCE(SUM(t.total_tokens),0) FROM traffic_logs t
+	usage, args := usageFrom("api_key_id = ? AND model_id IS NOT NULL AND timestamp >= ?",
+		[]any{keyID, start.UTC().Format(timeutil.SQLiteLayout)}) // stored timestamps are UTC
+	// Each model's manual Quota Reset raises its own floor.
+	rows, err := d.Query(`SELECT t.model_id, COALESCE(SUM(t.total_tokens),0) FROM `+usage+` t
 		LEFT JOIN (
 			SELECT model_id AS mid, MAX(reset_at) AS floor
 			FROM quota_resets
 			WHERE api_key_id = ? AND scope = 'model'
 			GROUP BY model_id
 		) f ON f.mid = lower(t.model_id)
-		WHERE t.api_key_id = ? AND t.model_id IS NOT NULL AND t.timestamp >= ?
-		  AND (f.floor IS NULL OR t.timestamp >= f.floor)
-		GROUP BY t.model_id`,
-		keyID, keyID, start.UTC().Format(timeutil.SQLiteLayout)) // stored timestamps are UTC
+		WHERE f.floor IS NULL OR t.timestamp >= f.floor
+		GROUP BY t.model_id`, append(args, keyID)...)
 	if err != nil {
 		return nil, err
 	}

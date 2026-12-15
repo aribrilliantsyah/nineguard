@@ -686,7 +686,12 @@ export function renderUpstreamQuotas(container) {
   const sharedBadge = () => h('span', { class: 'badge sm' }, icon('globe'), 'Shared upstream pool');
   const emptyNote = (c) => h('p', { class: 'uq-empty-note' },
     c.source === 'sdk' ? telemetryStateLabel(c.observation_state) : 'No active quota buckets reported.');
-  const errBanner = (c) => (c.error_msg ? h('div', { class: 'banner err', role: 'alert' }, icon('alert'), c.error_msg) : null);
+  // Go errors arrive as `Get "http://host/api/usage/<id>?force=1": context canceled`; the URL is
+  // noise in a narrow card, so show the cause and keep the full text in the tooltip.
+  const shortError = (msg) => String(msg).replace(/^[A-Za-z]+ "[^"]*":\s*/, '') || String(msg);
+  const errBanner = (c) => (c.error_msg
+    ? h('div', { class: 'banner err uq-err', role: 'alert', title: c.error_msg }, icon('alert'), h('span', null, shortError(c.error_msg)))
+    : null);
 
   // ---- Group by model: one card per family ----
   function accountGroup(g, provider, shownReset) {

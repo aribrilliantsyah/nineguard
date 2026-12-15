@@ -1,7 +1,7 @@
 # Usage Reports Breakdown Tidy-up
 
 - Date: 2026-12-02
-- Status: Implemented
+- Status: Superseded by upstream f359239 (align usage report rows as table columns); the fork took upstream's design in the v1.6.1 upstream merge
 - Scope: web dashboard only (`Usage Reports` → per Client API Key and per AI Model breakdowns); no API, schema or enforcement changes.
 
 ## Problem

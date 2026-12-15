@@ -126,18 +126,32 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **Secret Leak Guardrail (SecretGuard)** | Prevent leakage of API tokens (`sk-`, `ghp-`, `AKIA`), private keys, and environment secrets into upstream LLM prompts with regex inspection (Block HTTP 403, Redact in-flight, or Audit mode). |
 | **Traffic Spike Alerts** | Flag oversized requests exceeding thresholds (`heavy_token_threshold`) with ⚠️ warning badges in Traffic Explorer and audit logs without dropping the connection. |
 | **Multimodal Image Logging** | Detect and track requests containing image/vision payloads in chat history with `🖼️ N img` badges and search filters. |
-| **Payload Inspector & Request Replay** | Inspect request and response bodies (512KB limit, 7-day auto-purge), copy 1-click cURL commands, and replay requests directly from the dashboard. |
+| **Payload Inspector & Request Replay** | Inspect request and response bodies (512KB limit, kept 1–168 hours, default 24; new installs record errors only), copy 1-click cURL commands, and replay requests directly from the dashboard. |
 | **Auto & Manual Model Fetch** | Pull live model catalogs from all active upstream providers and aggregate them into a centralized view. |
 | **Interactive Trend Charts** | Visualize request throughput, token volume, and response latencies with interactive time-series charts. |
 | **Usage Reports & Breakdown** | Audit "who is consuming what" with preset timeframes (Today, 7D, 30D, Month, Last Month) and Custom Date Ranges. |
 | **Traffic Explorer** | High-density real-time request logs with key name, model ID, HTTP status filters, and live tail mode. |
 | **System Log & Audit Explorer** | Monitor internal gateway runtime logs, SQLite rotation, component source filters, and security RBAC audits. |
+| **Database Backup & Cleanup** | Administrators download a SQLite backup for a month, year, or date range, clear recorded payloads, and shrink the database by clearing Traffic Explorer and Log Explorer history older than a month (or all logs). Deleted traffic is summarized per day first, so Usage Reports, usage summaries and lifetime quotas keep their numbers. |
 | **Interactive TUI & System Tray** | Terminal user interface with live logs and background controls, plus system tray support on Windows/macOS/Linux. |
 | **Agent Setup Guides** | Ready-to-copy setup instructions for Cursor IDE, Cline, Continue.dev, Pi Agent, Claude Code, Anthropic SDK (Python/TypeScript), Python, Node.js, and cURL. |
 
 ---
 
 ## Installation & Running
+
+### Quick Install / Update (Linux server, systemd)
+
+One command installs NineGuard as a `nineguard` systemd service on port **20129**; rerun the same command to update to the latest `main`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aribrilliantsyah/nineguard/main/scripts/install.sh | sudo bash
+```
+
+- Builds the headless server binary from source (installs a private Go toolchain under `/opt/nineguard/go` when the system Go is too old) and only stops the running service after the build succeeds.
+- Settings: `/etc/nineguard/nineguard.env` (kept across updates). Data: `/var/lib/nineguard` (database, master key). An update keeps one pre-update copy of the database in `/var/lib/nineguard/backups`, but only when the disk stays at most 80% used; otherwise it skips the copy and deletes older ones. A failed update restarts the previous version.
+- Options: `--port N` (also changes the port of an existing install), `--ref <branch|tag|commit>`, `--repo <git URL>`, `--keep-backups N` (`0` = no pre-update copy), e.g. `curl -fsSL …/install.sh | sudo bash -s -- --port 9090`.
+- Logs: `journalctl -u nineguard -f`.
 
 ### Option 1: Using Go Binary (Linux & macOS)
 
