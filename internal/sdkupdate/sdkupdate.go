@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	// Module is the Go module path of the embedded CLIProxyAPI SDK.
-	Module = "github.com/router-for-me/CLIProxyAPI/v8"
+	// ModuleBase is the embedded CLIProxyAPI SDK's module path without its /vN major suffix,
+	// which changes with every major version (v8, v9, ...).
+	ModuleBase = "github.com/router-for-me/CLIProxyAPI"
 	// ReleasesURL is the GitHub API endpoint for the latest non-prerelease SDK release.
 	ReleasesURL = "https://api.github.com/repos/router-for-me/CLIProxyAPI/releases/latest"
 
@@ -37,6 +38,7 @@ type Status struct {
 // Checker caches the latest SDK release and refreshes it lazily in the background.
 type Checker struct {
 	URL      string
+	Module   string // module path found in build info, e.g. github.com/router-for-me/CLIProxyAPI/v8
 	Current  string
 	Disabled bool
 	Client   *http.Client
@@ -53,29 +55,30 @@ type Checker struct {
 
 // New returns a Checker configured from build info and NINEGUARD_SDK_UPDATE_CHECK.
 func New() *Checker {
-	return &Checker{
+	c := &Checker{
 		URL:      ReleasesURL,
-		Current:  CurrentVersion(),
 		Disabled: strings.EqualFold(os.Getenv("NINEGUARD_SDK_UPDATE_CHECK"), "off"),
 	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		c.Module, c.Current = moduleFromDeps(info.Deps)
+	}
+	return c
 }
 
-// CurrentVersion reads the compiled Module version from runtime/debug.ReadBuildInfo.
-func CurrentVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	for _, dep := range info.Deps {
-		if dep.Path != Module {
+// moduleFromDeps finds the SDK among the build's dependencies, whatever its major version:
+// ModuleBase itself or ModuleBase/vN. A replace with a version wins; a replace to a local
+// path has none, so the version is unknown ("").
+func moduleFromDeps(deps []*debug.Module) (path, version string) {
+	for _, dep := range deps {
+		if dep.Path != ModuleBase && !strings.HasPrefix(dep.Path, ModuleBase+"/v") {
 			continue
 		}
 		if dep.Replace != nil {
-			return dep.Replace.Version
+			return dep.Path, dep.Replace.Version
 		}
-		return dep.Version
+		return dep.Path, dep.Version
 	}
-	return ""
+	return "", ""
 }
 
 // Compare compares current and latest semver tags, returning "major", "minor", or "none".
@@ -134,8 +137,12 @@ func (c *Checker) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	module := c.Module
+	if module == "" {
+		module = ModuleBase
+	}
 	st := Status{
-		Module:       Module,
+		Module:       module,
 		Current:      c.Current,
 		Latest:       c.latest,
 		LatestURL:    c.latestURL,

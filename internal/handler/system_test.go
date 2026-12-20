@@ -36,8 +36,8 @@ func TestSDKStatus(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 			t.Fatalf("decode json: %v", err)
 		}
-		if body["module"] != sdkupdate.Module {
-			t.Errorf("module = %v, want %q", body["module"], sdkupdate.Module)
+		if body["module"] != sdkupdate.ModuleBase {
+			t.Errorf("module = %v, want %q", body["module"], sdkupdate.ModuleBase)
 		}
 		if enabled, ok := body["check_enabled"].(bool); !ok || enabled {
 			t.Errorf("check_enabled = %v, want false", body["check_enabled"])

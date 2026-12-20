@@ -3,11 +3,37 @@ package sdkupdate
 import (
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// The SDK's module path gains /vN with each major version, so the lookup must not pin one.
+func TestModuleFromDeps(t *testing.T) {
+	cases := []struct {
+		name          string
+		deps          []*debug.Module
+		path, version string
+	}{
+		{"v8", []*debug.Module{{Path: "github.com/gin-gonic/gin", Version: "v1.12.0"}, {Path: "github.com/router-for-me/CLIProxyAPI/v8", Version: "v8.1.32"}}, "github.com/router-for-me/CLIProxyAPI/v8", "v8.1.32"},
+		{"v9 after a major bump", []*debug.Module{{Path: "github.com/router-for-me/CLIProxyAPI/v9", Version: "v9.0.0"}}, "github.com/router-for-me/CLIProxyAPI/v9", "v9.0.0"},
+		{"v10", []*debug.Module{{Path: "github.com/router-for-me/CLIProxyAPI/v10", Version: "v10.2.1"}}, "github.com/router-for-me/CLIProxyAPI/v10", "v10.2.1"},
+		{"replace with version wins", []*debug.Module{{Path: "github.com/router-for-me/CLIProxyAPI/v8", Version: "v8.1.32", Replace: &debug.Module{Path: "example.com/fork/v8", Version: "v8.1.33"}}}, "github.com/router-for-me/CLIProxyAPI/v8", "v8.1.33"},
+		{"replace to local path is unknown", []*debug.Module{{Path: "github.com/router-for-me/CLIProxyAPI/v8", Version: "v8.1.32", Replace: &debug.Module{Path: "../CLIProxyAPI"}}}, "github.com/router-for-me/CLIProxyAPI/v8", ""},
+		{"lookalike module is ignored", []*debug.Module{{Path: "github.com/router-for-me/CLIProxyAPI-plugins", Version: "v1.0.0"}}, "", ""},
+		{"absent", nil, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path, version := moduleFromDeps(tc.deps)
+			if path != tc.path || version != tc.version {
+				t.Errorf("moduleFromDeps = (%q, %q), want (%q, %q)", path, version, tc.path, tc.version)
+			}
+		})
+	}
+}
 
 func TestCompare(t *testing.T) {
 	tests := []struct {

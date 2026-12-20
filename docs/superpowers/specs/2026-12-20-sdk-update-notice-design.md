@@ -12,7 +12,7 @@ NineGuard's OAuth engine runs on the CLIProxyAPI SDK (`github.com/router-for-me/
 
 1. **Notice only.** No update button. A running instance cannot replace its own SDK.
 2. **The check covers the SDK only**, not NineGuard builds or releases.
-3. **Current version:** read at runtime from `runtime/debug.ReadBuildInfo()`, the dependency entry for `github.com/router-for-me/CLIProxyAPI/v8`. It is never hardcoded, so it follows `go.mod` automatically. If it cannot be read (missing build info, or a `replace` to a local path), the version shows as unknown and no notice is given.
+3. **Current version:** read at runtime from `runtime/debug.ReadBuildInfo()`, the dependency entry for `github.com/router-for-me/CLIProxyAPI` or `github.com/router-for-me/CLIProxyAPI/vN` for any N. The module path changes with every major version, so a bump to v9 or v10 keeps working. The API's `module` field is the path found. The version is never hardcoded, so it follows `go.mod` automatically. If it cannot be read (missing build info, or a `replace` to a local path), the version shows as unknown and no notice is given.
 4. **Latest version:** `GET https://api.github.com/repos/router-for-me/CLIProxyAPI/releases/latest` (latest non-prerelease), unauthenticated, 5-second timeout.
    - The server checks; the browser never calls GitHub.
    - The check is lazy, with no timer: it runs only when `GET /api/v1/system/sdk` is called (the dashboard opens) and the cached result is missing or older than 12 hours. After a failure it waits 1 hour before trying again.
