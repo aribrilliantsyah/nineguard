@@ -6,7 +6,7 @@ require (
 	github.com/getlantern/systray v1.2.2
 	github.com/gin-gonic/gin v1.12.0
 	github.com/mattn/go-isatty v0.0.24
-	github.com/router-for-me/CLIProxyAPI/v8 v8.1.27
+	github.com/router-for-me/CLIProxyAPI/v8 v8.1.32
 	github.com/sirupsen/logrus v1.9.3
 	golang.org/x/crypto v0.61.0
 	golang.org/x/term v0.49.0
@@ -15,7 +15,7 @@ require (
 
 require (
 	cloud.google.com/go/compute/metadata v0.3.0 // indirect
-	github.com/MoeForge/moego v0.1.0-alpha.5 // indirect
+	github.com/MoeForge/moego v0.1.0-alpha.6 // indirect
 	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/bytedance/gopkg v0.1.3 // indirect
 	github.com/bytedance/sonic v1.15.0 // indirect
