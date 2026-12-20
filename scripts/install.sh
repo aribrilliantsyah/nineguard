@@ -192,7 +192,9 @@ if [ -f "$DB" ] && [ "$KEEP_BACKUPS" -gt 0 ]; then
   # Count the space older copies use as reclaimable: they are rotated out either way.
   drop_backups $(( KEEP_BACKUPS - 1 ))
   need=$(( $(stat -c %s "$DB") + $( [ -f "$DB-wal" ] && stat -c %s "$DB-wal" || echo 0) ))
-  read -r total avail <<<"$(df -Pk "$BK" | awk 'NR==2 {print $2*1024, $4*1024}')"
+  # df reports KiB; multiply in bash: awk prints large products in exponent form (mawk).
+  read -r total_kb avail_kb <<<"$(df -Pk "$BK" | awk 'NR==2 {print $2, $4}')"
+  total=$(( total_kb * 1024 )); avail=$(( avail_kb * 1024 ))
   used_after=$(( (total - avail + need) * 100 / total ))
   if [ "$used_after" -gt "$MAX_USED_PCT" ]; then
     printf '\033[1;33mwarning:\033[0m no pre-update backup: the disk would be %s%% used (limit %s%%)\n' "$used_after" "$MAX_USED_PCT" >&2
