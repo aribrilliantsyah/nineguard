@@ -23,10 +23,11 @@ NineGuard's OAuth engine runs on the CLIProxyAPI SDK (`github.com/router-for-me/
    - A newer major (v9) is shown as "new major version available, needs a code change". The module path changes with the major, so it is not a plain bump.
    - An older or equal tag gives no notice.
 6. **Who sees it:** admins only. `GET /api/v1/config` is public (`auth.go` exempts it), so the SDK fields do not go there. They go in a new authenticated route, `GET /api/v1/system/sdk`, registered in `cmd/nineguard/main.go`.
-7. **Where it shows:** the version line in the sidebar (`brand-ver`).
-   - The tooltip shows `CLIProxyAPI SDK v8.1.27`.
-   - When an update exists, a small dot or badge appears next to the version. The tooltip then adds `v8.1.32 available`, with a link to the release page.
+7. **Where it shows:** a visible line under the sidebar brand (`#brand-sdk`), outside the brand link. A link inside a link is invalid HTML, and its clicks would also open the Dashboard.
+   - The line reads `SDK v8.1.27`; its tooltip names the module (`CLIProxyAPI SDK v8.1.27`).
+   - When an update exists, a small accent badge `v8.1.32 available` follows, linking to the release page. A newer major version says in its tooltip that it needs code changes.
    - No toast, no modal, no repeat nagging.
+   - Amended 2026-12-20: the first version only had a hover tooltip plus a dot inside the version link. That was too easy to miss, and the dot was a nested link.
 8. **Opt-out:** the env var `NINEGUARD_SDK_UPDATE_CHECK=off` disables the outbound call. The current version still shows.
 
 ## API
