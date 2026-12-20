@@ -11,6 +11,7 @@ import { quotaStatus, barTone, shortModel } from '../modelquotas.js';
 import { quotaSection, presetButtons } from './keyquota.js';
 import { nextResetText } from '../resetschedule.js';
 import { openKeyUsageModal } from './keyusage.js';
+import { isAdminUser } from '../quotareset.js';
 
 export function mount(root) {
   let alive = true;
@@ -349,6 +350,7 @@ export function mount(root) {
         { icon: 'activity', text: 'Usage', onClick: () => openKeyUsageModal(k) },
         { icon: 'puzzle', text: 'Plugins', onClick: () => setRoute('plugins') },
         { icon: 'copy', text: 'Copy key', onClick: () => copyText(raw, `Key "${k.name}" copied`) },
+        ...(isAdminUser() ? [{ icon: 'refresh', text: 'Rotate key…', onClick: () => confirmRotateKey(k) }] : []),
         { icon: 'trash', text: 'Delete', onClick: () => confirmDeleteKey(k) },
       ]),
     }, icon('more'));
@@ -1110,6 +1112,41 @@ export function mount(root) {
         }, icon('copy'), 'Copy API Key') }
       ]
     });
+  }
+
+  async function confirmRotateKey(k) {
+    const ok = await confirmDialog({
+      title: `Rotate key "${k.name}"?`,
+      body: 'The current key stops working immediately. Apps using it will fail until they use the new key.',
+      danger: true,
+      confirmText: 'Rotate key',
+    });
+    if (!ok) return;
+
+    try {
+      const rotated = await api.post(`/keys/${encodeURIComponent(k.id)}/rotate`);
+      const raw = rotated.raw_key || rotated.key;
+      formDialog({
+        title: 'API key rotated',
+        submitText: 'Done',
+        cancel: false,
+        fields: [
+          { node: h('div', { class: 'note ok mt-sm' }, icon('check'), h('b', null, 'Send this new key to the key holder. It is shown once here.')) },
+          { node: h('div', { style: { padding: '14px', background: 'var(--hover)', borderRadius: '6px', margin: '10px 0' } },
+            h('div', { class: 'muted', style: { fontSize: '11px', marginBottom: '4px' } }, `Name: ${rotated.name}`),
+            h('code', { style: { fontSize: '14px', fontWeight: 'bold', color: 'var(--accent)', wordBreak: 'break-all' } }, raw)
+          )},
+          { node: h('button', {
+            class: 'btn btn-primary btn-block',
+            type: 'button',
+            onclick: () => copyText(raw, 'API Key copied!')
+          }, icon('copy'), 'Copy API Key') }
+        ]
+      });
+      await load();
+    } catch (e) {
+      toast(`Failed to rotate key: ${e.message}`, 'error');
+    }
   }
 
   async function confirmDeleteKey(k) {

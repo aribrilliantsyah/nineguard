@@ -114,7 +114,7 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **Direct SDK Limit Telemetry** | Claude/Codex OAuth providers automatically expose observed account limit percentages and reset times, without a 9router tracker. Quotas, `/quota`, and the portal distinguish waiting, stale, and incomplete snapshots. Refresh reads the SDK snapshot without sending a prompt. |
 | **SDK Update Notice** | Shows the embedded CLIProxyAPI SDK version in the sidebar tooltip for admins and highlights when a newer GitHub release is available (opt-out via `NINEGUARD_SDK_UPDATE_CHECK=off`). |
 | **Dual-Header & Anthropic Messages** | Native Anthropic `/v1/messages` protocol support alongside OpenAI `/v1/chat/completions`. Single unified `sk-ng-...` API key works across both `Authorization: Bearer` and Anthropic `x-api-key` headers with zero translation loss for extended thinking and prompt caching. |
-| **Client Key Management** | Issue and revoke scoped NineGuard API keys (`sk-ng-...`) to track consumption per agent. |
+| **Client Key Management** | Issue, rotate, and revoke scoped NineGuard API keys (`sk-ng-...`) to track consumption per agent. |
 | **Per-Key Model Access Control** | Enforce model permissions per API key (global wildcard `*`, dynamic Model Groups, or manual whitelist). |
 | **Model Groups** | Organize models into reusable groups (e.g. GPT Ecosystem, Claude) with dynamic synchronization to associated keys. |
 | **Model Firewall** | Enable/disable models instantly with HTTP 403 Forbidden enforcement. |
@@ -553,6 +553,7 @@ curl -b cookies.txt -X PUT http://localhost:8080/api/v1/model-groups/GROUP_ID \
 * `POST /api/v1/keys` — Generate new API key with model permissions and quota limits.
 * `PUT /api/v1/keys/{id}` — Update key name, permissions, and quota configuration.
 * `POST /api/v1/keys/{id}/toggle` — Enable / disable API key.
+* `POST /api/v1/keys/{id}/rotate` — Rotate API key secret in place (admin only); old secret stops working immediately.
 * `DELETE /api/v1/keys/{id}` — Revoke / delete API key.
 * `GET /api/v1/keys/{id}/velocity` — Historical token consumption velocity (24h, 7d avg, 30d).
 * `GET /api/v1/keys/{id}/model-velocity?model=<id>` — Historical velocity for specific model under key.

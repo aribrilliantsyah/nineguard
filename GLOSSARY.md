@@ -5,6 +5,9 @@
 **API Key** (Client Key)
 A NineGuard-issued credential (`sk-ng-...`) identifying one agent, user, or tool. Never the upstream provider's key.
 
+**Key Rotation**
+Replacing a client API Key's secret in place while keeping its ID, settings, quotas, and history; the old secret stops working immediately.
+
 **Dual-Header Authentication**
 Acceptance of a client API Key (`sk-ng-...`) through either the standard `Authorization: Bearer <key>` header or the Anthropic `x-api-key: <key>` header interchangeably across all endpoints.
 

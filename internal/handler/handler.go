@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -1644,6 +1645,31 @@ func (h *Handler) ToggleKey(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logAudit(r, actorID, username, "key.toggle", id, "success", fmt.Sprintf("active=%v", body.Active))
 	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) RotateKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can rotate API keys")
+		return
+	}
+	if h.keys == nil {
+		jsonError(w, http.StatusBadRequest, "Keys manager not available")
+		return
+	}
+	id := r.PathValue("id")
+	k, err := h.keys.RotateKey(id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			jsonError(w, http.StatusNotFound, "API key not found")
+			return
+		}
+		slog.Error("failed to rotate key", "id", id, "error", err)
+		jsonError(w, http.StatusInternalServerError, "Failed to rotate API key")
+		return
+	}
+	h.logAudit(r, user.ID, user.Username, "key.rotate", id, "success", "name="+k.Name)
+	jsonResponse(w, http.StatusOK, k)
 }
 
 func (h *Handler) DeleteKey(w http.ResponseWriter, r *http.Request) {
