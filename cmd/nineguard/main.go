@@ -356,6 +356,8 @@ func main() {
 	mux.HandleFunc("GET /api/v1/database/backup", h.BackupDatabase)
 	mux.HandleFunc("POST /api/v1/database/prune", h.PruneDatabase)
 
+	mux.HandleFunc("GET /api/v1/system/sdk", h.SDKStatus)
+
 	mux.HandleFunc("GET /api/v1/keys", h.ListKeys)
 	mux.HandleFunc("POST /api/v1/keys", h.CreateKey)
 	mux.HandleFunc("PUT /api/v1/keys/{id}", h.UpdateKey)

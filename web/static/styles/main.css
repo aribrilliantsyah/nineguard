@@ -129,6 +129,7 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: in
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .brand-name { font-size: 15px; font-weight: 700; color: var(--accent-text); letter-spacing: -.01em; }
 .brand-ver { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdk-update-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 
 
 .type-tag { font-size: 9.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; line-height: 15px; }

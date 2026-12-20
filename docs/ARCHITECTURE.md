@@ -166,6 +166,10 @@ Untuk klien agent yang membajak perintah slash lokal (seperti Claude Desktop) at
 
 Detail traffic (`traffic_logs`) disimpan sampai admin membersihkannya di halaman **Database**. Saat "Traffic: keep last month" dijalankan, baris yang akan dihapus lebih dulu dirangkum ke tabel `traffic_rollup` (per hari dalam zona `rollup_timezone`, default Asia/Jakarta, per key, model, dan provider) dalam transaksi yang sama, lalu dihapus (ADR 0016). Usage Reports, Usage Summary (`/usage`), total key/model, Last Active, dan kuota lifetime menjumlahkan data mentah dan rangkuman, sehingga angkanya tidak berubah. Payload request/response hanya untuk inspeksi dan replay: disimpan 1–168 jam (default 24 jam, dibersihkan tiap jam) dan bisa dihapus semua dari halaman Database.
 
+### 3.7 Pemberitahuan Pembaruan SDK (SDK Update Notice)
+
+Gateway membaca versi terkompilasi `github.com/router-for-me/CLIProxyAPI/v8` dari build info dan menyajikannya kepada admin melalui rute terproteksi `GET /api/v1/system/sdk`. Pemeriksaan rilis terbaru di GitHub berjalan secara *lazy* di latar belakang tanpa memblokir request, dengan cache 12 jam dan *backoff* 1 jam saat gagal. Pemeriksaan keluar dapat dinonaktifkan dengan variabel lingkungan `NINEGUARD_SDK_UPDATE_CHECK=off`.
+
 ---
 
 ## 4. Keamanan & Isolasi

@@ -291,6 +291,19 @@ async function start() {
     $('brand-ver').textContent = [...new Set([cfg.version, cfg.commit].filter(Boolean))].join(' · ');
   }
 
+  if (store.role === 'admin') {
+    api.get('/system/sdk').then((s) => {
+      const el = $('brand-ver');
+      const lines = [`CLIProxyAPI SDK ${s.current || 'unknown'}`];
+      if (s.update === 'minor') lines.push(`${s.latest} available`);
+      if (s.update === 'major') lines.push(`${s.latest} available (new major version, needs code changes)`);
+      el.title = lines.join('\n');
+      if (s.update !== 'none' && s.latest_url) {
+        el.append(' ', h('a', { class: 'sdk-update-dot', href: s.latest_url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': lines[1] || 'SDK update available', title: lines.join('\n') }));
+      }
+    }).catch(() => {});
+  }
+
   on('user', () => { renderAvatar(); renderSidebar(); renderBottomNav(); });
   on('refresh-pending-resets', () => refreshPendingResets(true));
   on('route', renderRoute);

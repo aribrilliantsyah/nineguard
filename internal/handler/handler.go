@@ -21,6 +21,7 @@ import (
 	"nineguard/internal/pricing"
 	"nineguard/internal/providers"
 	"nineguard/internal/proxy"
+	"nineguard/internal/sdkupdate"
 	"nineguard/internal/syslog"
 	"nineguard/internal/timeutil"
 	"nineguard/internal/traffic"
@@ -44,6 +45,7 @@ type Handler struct {
 	routerTarget string
 	limiter      *RateLimiter
 	maintenance  *maintenance.Manager
+	sdk          *sdkupdate.Checker
 }
 
 func (h *Handler) SetRateLimiter(l *RateLimiter) {
@@ -81,6 +83,7 @@ func New(am *auth.Manager, mm *models.Manager, tm *traffic.Manager, sm *syslog.M
 		syncReset:    make(chan struct{}, 1),
 		routerTarget: target,
 		limiter:      NewRateLimiter(),
+		sdk:          sdkupdate.New(),
 	}
 }
 

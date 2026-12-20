@@ -235,4 +235,9 @@ The summary of deleted traffic: one row per local day (in `rollup_timezone`, def
 **Payload Retention**
 How long recorded request/response bodies are kept, 1 to 168 hours (default 24), enforced hourly. Payloads exist for inspection and replay only and never feed reports.
 
+## System Status
+
+**SDK Update Notice**
+An admin-only advisory indicator on the sidebar version label showing the compiled CLIProxyAPI SDK version and linking to a newer GitHub release when available. Never updates the binary automatically.
+
 
