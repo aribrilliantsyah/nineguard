@@ -890,6 +890,34 @@ func (m *Manager) DeleteKey(id string) error {
 	return nil
 }
 
+// RotateKey replaces an API key's secret in place while preserving its ID, settings, and history.
+func (m *Manager) RotateKey(id string) (*KeyInfo, error) {
+	var oldRaw string
+	if err := m.db.QueryRow("SELECT key FROM api_keys WHERE id = ?", id).Scan(&oldRaw); err != nil {
+		return nil, fmt.Errorf("rotate key %s: %w", id, err)
+	}
+
+	newRaw, newPrefix, err := generateSecureToken("sk-ng-")
+	if err != nil {
+		return nil, fmt.Errorf("generate rotated key: %w", err)
+	}
+
+	if _, err := m.db.Exec(
+		"UPDATE api_keys SET key = ?, prefix = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+		newRaw, newPrefix, id,
+	); err != nil {
+		return nil, fmt.Errorf("update rotated key: %w", err)
+	}
+
+	if oldRaw != "" {
+		m.mu.Lock()
+		delete(m.cache, oldRaw)
+		m.mu.Unlock()
+	}
+
+	return m.GetKey(id)
+}
+
 // ValidateClientKey checks if an incoming client Bearer token is a valid, active NineGuard key
 func (m *Manager) ValidateClientKey(rawKey string) (*KeyInfo, bool) {
 	rawKey = strings.TrimSpace(rawKey)
