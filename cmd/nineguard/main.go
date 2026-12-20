@@ -520,6 +520,9 @@ func main() {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				_ = server.Shutdown(ctx)
+				ectx, ecancel := context.WithTimeout(context.Background(), 15*time.Second)
+				_ = providerEngine.Close(ectx)
+				ecancel()
 				os.Exit(0)
 			},
 		})
@@ -593,6 +596,9 @@ menuLoop:
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				_ = server.Shutdown(ctx)
+				ectx, ecancel := context.WithTimeout(context.Background(), 15*time.Second)
+				_ = providerEngine.Close(ectx)
+				ecancel()
 				os.Exit(0)
 			})
 			if shouldExit {

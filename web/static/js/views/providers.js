@@ -107,16 +107,16 @@ export function mount(root) {
     const type = h('select', { class: 'select wide', 'aria-label': 'Connection type', disabled: !!existing }, h('option', { value: 'http' }, 'Custom URL (OpenAI-compatible)'), ...connectors.map(c => h('option', { value: c.id }, `${c.label} — OAuth`)));
     type.value = existing?.backend === 'cliproxy' ? existing.family : 'http';
     const route = h('input', { class: 'input', value: existing?.route || '', type: 'url', placeholder: 'https://gateway.example/v1', 'aria-label': 'Upstream URL' });
-    const key = passwordField({ placeholder: existing ? 'Leave empty to keep current key' : 'Upstream API key (if required)' });
+    const key = passwordField({ placeholder: existing ? 'Leave empty to keep current key' : 'Upstream API key (if required)', autocomplete: 'new-password' });
     const customIcon = /^https?:\/\//.test(existing?.icon || '');
     const iconSelect = h('select', { class: 'select wide', 'aria-label': 'Provider icon' }, ...PROVIDER_ICONS.map(([id, label]) => h('option', { value: id }, label))); iconSelect.value = customIcon ? 'custom' : (existing?.icon || '');
     const iconURL = h('input', { class: 'input', type: 'url', value: customIcon ? existing.icon : '', placeholder: 'https://example.com/logo.png', 'aria-label': 'Custom icon URL', hidden: !customIcon });
     const preview = h('div', { class: 'provider-icon-preview' });
-    const paint = () => { iconURL.hidden = iconSelect.value !== 'custom'; preview.replaceChildren(providerMark({ name: name.value, family: type.value === 'http' ? '' : type.value, route: route.value, icon: iconSelect.value === 'custom' ? iconURL.value : iconSelect.value })); };
+    const paint = () => { iconURL.hidden = iconURL.disabled = iconSelect.value !== 'custom'; preview.replaceChildren(providerMark({ name: name.value, family: type.value === 'http' ? '' : type.value, route: route.value, icon: iconSelect.value === 'custom' ? iconURL.value : iconSelect.value })); };
     iconSelect.addEventListener('change', paint); iconURL.addEventListener('input', paint); name.addEventListener('input', paint);
     const def = h('input', { type: 'checkbox', checked: existing?.is_default || !providers.length });
     const quota = h('select', { class: 'select wide', 'aria-label': 'Capacity tracker' }, ...[['disabled','No capacity tracker'],['9router','9router / OmniRoute protocol'],['nineguard','Upstream NineGuard']].map(([v,l]) => h('option', { value:v },l))); quota.value = existing?.quota_type || 'disabled';
-    const password = passwordField({ placeholder: 'Router dashboard password (leave empty to keep)' });
+    const password = passwordField({ placeholder: 'Router dashboard password (leave empty to keep)', autocomplete: 'new-password' });
     const saving = h('input', { type: 'checkbox', checked: existing?.upstream_token_saving });
     const savingNote = h('input', { class: 'input', value: existing?.upstream_token_saving_note || '', maxlength: '200', placeholder: 'Optional note about upstream token saving' });
     const field = (label, node, hint) => h('label', { class: 'field' }, h('span', null, label), node, hint ? h('small', { class: 'muted' }, hint) : null);
@@ -125,7 +125,7 @@ export function mount(root) {
     const anthropicHint = h('p', { class: 'note' }, 'Anthropic API keys expose no quota telemetry, so no capacity tracker is used. Check usage, spend and rate limits in your own ', h('a', { href: ANTHROPIC_CONSOLE_USAGE_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Claude Console'), '.');
     const httpFields = h('div', { class: 'provider-form-stack' }, field('Upstream URL', route), field('Upstream API key', key.wrap));
     const oauthHint = h('p', { class: 'note', hidden: type.value === 'http' }, 'Save this provider, then use Connect account. OAuth tokens are encrypted and refreshed by NineGuard.');
-    const change = () => { const sdk = type.value !== 'http'; const anthropic = !sdk && isAnthropicAPI(route.value); httpFields.hidden = sdk; oauthHint.hidden = !sdk; trackerFields.hidden = sdk || anthropic; anthropicHint.hidden = !anthropic; sdkTelemetryHint.hidden = !sdk; paint(); }; type.addEventListener('change', change); route.addEventListener('input', change); change();
+    const change = () => { const sdk = type.value !== 'http'; const anthropic = !sdk && isAnthropicAPI(route.value); httpFields.hidden = sdk; route.disabled = sdk; oauthHint.hidden = !sdk; trackerFields.hidden = sdk || anthropic; anthropicHint.hidden = !anthropic; sdkTelemetryHint.hidden = !sdk; paint(); }; type.addEventListener('change', change); route.addEventListener('input', change); change();
     formDialog({ title: existing ? `Edit ${existing.name}` : 'Add provider', submitText: existing ? 'Save changes' : 'Add provider', extraWide: true,
       fields: [{ node: h('div', { class: 'provider-form' },
         h('div', { class: 'provider-form-stack' }, field('Connection type', type), field('Provider name', name), field('Routing prefix', prefix, 'Models appear as prefix/model-id. Leave empty for the root provider.'), httpFields, oauthHint, h('label', { class: 'provider-check' }, def, 'Default for models without a prefix')),
