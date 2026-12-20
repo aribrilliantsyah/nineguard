@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"nineguard/internal/auth"
 	"nineguard/internal/db"
 	"nineguard/internal/handler"
 	"nineguard/internal/keys"
@@ -24,9 +25,14 @@ func TestQuotaValidation(t *testing.T) {
 	tm := traffic.NewManager(d)
 	h := handler.New(nil, nil, tm, nil, km, nil, nil, "")
 
+	adminReq := func(method, path string, body []byte) *http.Request {
+		r := httptest.NewRequest(method, path, bytes.NewReader(body))
+		return r.WithContext(auth.ContextWithUser(r.Context(), &auth.User{ID: 1, Username: "admin", Role: "admin"}))
+	}
+
 	// 1. Negative quota_limit should be rejected with 400
 	payloadNeg := []byte(`{"name":"test-key","quota_limit":-100,"quota_period":"daily"}`)
-	req := httptest.NewRequest("POST", "/api/v1/keys", bytes.NewReader(payloadNeg))
+	req := adminReq("POST", "/api/v1/keys", payloadNeg)
 	rec := httptest.NewRecorder()
 	h.CreateKey(rec, req)
 
@@ -36,7 +42,7 @@ func TestQuotaValidation(t *testing.T) {
 
 	// 2. Invalid quota_period should be rejected with 400
 	payloadPeriod := []byte(`{"name":"test-key","quota_limit":1000,"quota_period":"yearly"}`)
-	req = httptest.NewRequest("POST", "/api/v1/keys", bytes.NewReader(payloadPeriod))
+	req = adminReq("POST", "/api/v1/keys", payloadPeriod)
 	rec = httptest.NewRecorder()
 	h.CreateKey(rec, req)
 
@@ -46,7 +52,7 @@ func TestQuotaValidation(t *testing.T) {
 
 	// 3. Valid quota should succeed with 200
 	payloadValid := []byte(`{"name":"test-key","quota_limit":1000,"quota_period":"daily"}`)
-	req = httptest.NewRequest("POST", "/api/v1/keys", bytes.NewReader(payloadValid))
+	req = adminReq("POST", "/api/v1/keys", payloadValid)
 	rec = httptest.NewRecorder()
 	h.CreateKey(rec, req)
 
@@ -61,7 +67,7 @@ func TestQuotaValidation(t *testing.T) {
 
 	// 4. UpdateKey with invalid quota should return 400
 	payloadUpdateInvalid := []byte(`{"name":"test-key","quota_limit":-5}`)
-	req = httptest.NewRequest("POST", "/api/v1/keys/"+created.ID, bytes.NewReader(payloadUpdateInvalid))
+	req = adminReq("POST", "/api/v1/keys/"+created.ID, payloadUpdateInvalid)
 	req.SetPathValue("id", created.ID)
 	rec = httptest.NewRecorder()
 	h.UpdateKey(rec, req)
@@ -71,7 +77,7 @@ func TestQuotaValidation(t *testing.T) {
 
 	// 5. UpdateKey with valid quota should update
 	payloadUpdateValid := []byte(`{"name":"test-key-updated","quota_limit":5000,"quota_period":"monthly"}`)
-	req = httptest.NewRequest("POST", "/api/v1/keys/"+created.ID, bytes.NewReader(payloadUpdateValid))
+	req = adminReq("POST", "/api/v1/keys/"+created.ID, payloadUpdateValid)
 	req.SetPathValue("id", created.ID)
 	rec = httptest.NewRecorder()
 	h.UpdateKey(rec, req)

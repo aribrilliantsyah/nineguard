@@ -1391,6 +1391,16 @@ func (h *Handler) ExportUsageReport(w http.ResponseWriter, r *http.Request) {
 
 // ── API Keys & Upstream Settings Handlers ──
 
+func stripRawKeys(r *http.Request, list []keys.KeyInfo) {
+	user := auth.UserFromContext(r.Context())
+	if user != nil && user.Role == "admin" {
+		return
+	}
+	for i := range list {
+		list[i].RawKey = ""
+	}
+}
+
 // ListKeys serves GET /api/v1/keys. Without "page" it returns every key
 // ({"keys": [...]}, legacy shape used by dropdowns and scripts). With "page"
 // it returns one page: {"keys", "total", "page", "limit"}.
@@ -1407,6 +1417,7 @@ func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, http.StatusInternalServerError, "Failed to retrieve API keys")
 			return
 		}
+		stripRawKeys(r, list)
 		jsonResponse(w, http.StatusOK, map[string]interface{}{"keys": list})
 		return
 	}
@@ -1442,6 +1453,7 @@ func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "Failed to retrieve API keys")
 		return
 	}
+	stripRawKeys(r, pageRes.Keys)
 	jsonResponse(w, http.StatusOK, pageRes)
 }
 
@@ -1455,6 +1467,11 @@ func isValidQuotaPeriod(p string) bool {
 }
 
 func (h *Handler) CreateKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return
@@ -1529,6 +1546,11 @@ func (h *Handler) CreateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return
@@ -1619,6 +1641,11 @@ func (h *Handler) UpdateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ToggleKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return
@@ -1673,6 +1700,11 @@ func (h *Handler) RotateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return

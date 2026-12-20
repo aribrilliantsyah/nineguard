@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nineguard/internal/auth"
 	"nineguard/internal/keys"
 )
 
@@ -69,6 +70,9 @@ func (h *Handler) GetKey(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		jsonError(w, http.StatusNotFound, "API key not found")
 		return
+	}
+	if user := auth.UserFromContext(r.Context()); user == nil || user.Role != "admin" {
+		k.RawKey = ""
 	}
 	jsonResponse(w, http.StatusOK, k)
 }
