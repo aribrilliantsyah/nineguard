@@ -72,7 +72,7 @@ type MergedPoolQuota struct {
 	ObservationState string `json:"observation_state,omitempty"`
 }
 
-// ResetRequestPublic is the key-holder-safe view of a Quota Reset Request (ADR 0016).
+// ResetRequestPublic is the key-holder-safe view of a Quota Reset Request (ADR 0017).
 type ResetRequestPublic struct {
 	ID        int64     `json:"id"`
 	Status    string    `json:"status"`

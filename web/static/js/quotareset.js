@@ -1,4 +1,4 @@
-// Manual quota reset dialogs, history, and dashboard attention helpers (ADR 0016).
+// Manual quota reset dialogs, history, and dashboard attention helpers (ADR 0017).
 import { api } from './api.js';
 import { h, emptyState, fmtNum, fmtDateTime, formDialog, skeletonRows, toast } from './ui.js';
 import { emit, store } from './state.js';
