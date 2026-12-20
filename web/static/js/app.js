@@ -62,6 +62,25 @@ const canManage = () => !store.authEnabled || store.role === 'admin';
 const visible = (item) => (!item.auth || store.authEnabled) && (!item.admin || isAdmin()) && (!item.manage || canManage());
 const pages = () => NAV.filter(visible).flatMap((g) => g.links.filter(visible));
 let current = null;
+let pendingResets = 0;
+let lastPendingFetch = 0;
+
+export async function refreshPendingResets(force = false) {
+  const now = Date.now();
+  if (!force && now - lastPendingFetch < 60_000) return pendingResets;
+  lastPendingFetch = now;
+  try {
+    const res = await api.get('/quota-reset-requests?status=pending');
+    const count = (res?.requests || []).filter((r) => r && r.status === 'pending' && !r.expired).length;
+    if (count !== pendingResets) {
+      pendingResets = count;
+      renderSidebar();
+    }
+  } catch {
+    // Non-critical badge: ignore transient errors.
+  }
+  return pendingResets;
+}
 
 // ── Routing ──
 function renderRoute() {
@@ -91,11 +110,15 @@ function renderRoute() {
   $('crumbs').replaceChildren(...crumbs);
   renderSidebar(r);
   renderBottomNav(r);
+  refreshPendingResets();
 }
 
 // ── Sidebar ──
-function sideLink(to, label, ic, active, extra = []) {
-  return h('a', { class: `side-link${active ? ' active' : ''}`, href: to, title: label }, icon(ic), h('span', { class: 'name' }, label), ...extra);
+function sideLink(to, label, ic, active, badge = 0) {
+  return h('a', { class: `side-link${active ? ' active' : ''}`, href: to, title: label },
+    icon(ic),
+    h('span', { class: 'name' }, label),
+    badge > 0 ? h('span', { class: 'badge warn side-badge' }, String(badge)) : null);
 }
 
 function sideGroup(id, title, links) {
@@ -117,7 +140,7 @@ function sideGroup(id, title, links) {
 
 function renderSidebar(r = getRoute()) {
   $('side-nav').replaceChildren(...NAV.filter(visible).map((g) => {
-    const links = g.links.filter(visible).map((l) => sideLink(`#/${l.view}`, l.label, l.icon, r.view === l.view));
+    const links = g.links.filter(visible).map((l) => sideLink(`#/${l.view}`, l.label, l.icon, r.view === l.view, l.view === 'quotas' ? pendingResets : 0));
     return links.length ? sideGroup(g.id, g.title || '', links) : null;
   }).filter(Boolean));
 }
@@ -268,7 +291,24 @@ async function start() {
     $('brand-ver').textContent = [...new Set([cfg.version, cfg.commit].filter(Boolean))].join(' · ');
   }
 
+  if (store.role === 'admin') {
+    api.get('/system/sdk').then((s) => {
+      const el = $('brand-sdk');
+      el.title = `CLIProxyAPI SDK ${s.current || 'unknown'}`;
+      el.replaceChildren(h('span', null, `SDK ${s.current || 'unknown'}`));
+      if (s.update !== 'none' && s.latest) {
+        const major = s.update === 'major';
+        el.append(h('a', {
+          class: 'brand-sdk-update', href: s.latest_url || '#', target: '_blank', rel: 'noopener noreferrer',
+          title: major ? `${s.latest}: new major version, needs code changes` : `${s.latest} available, see release notes`,
+        }, `${s.latest} available`));
+      }
+      el.hidden = false;
+    }).catch(() => {});
+  }
+
   on('user', () => { renderAvatar(); renderSidebar(); renderBottomNav(); });
+  on('refresh-pending-resets', () => refreshPendingResets(true));
   on('route', renderRoute);
   window.addEventListener('hashchange', renderRoute);
   renderRoute();

@@ -129,6 +129,11 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: in
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .brand-name { font-size: 15px; font-weight: 700; color: var(--accent-text); letter-spacing: -.01em; }
 .brand-ver { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* SDK line under the brand: 48px = brand padding (8) + logo (30) + gap (10), so it lines up with the name. */
+.brand-sdk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: -10px 8px 12px 48px; font-size: 10.5px; color: var(--muted); }
+.brand-sdk[hidden] { display: none; }
+.brand-sdk-update { padding: 0 6px; border-radius: 4px; line-height: 16px; font-weight: 600; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: none; }
+.brand-sdk-update:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 
 
 .type-tag { font-size: 9.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; line-height: 15px; }
@@ -2583,3 +2588,15 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .pt-num.tone-ok { color: var(--ok); font-weight: 700; }
 .pt-num.tone-warn { color: var(--lvt-warn); font-weight: 700; }
 .pt-num.tone-err { color: var(--danger); font-weight: 700; }
+
+/* quota reset: sidebar badge, row count label, card actions, history dialog */
+.side-link .side-badge { height: 17px; padding: 0 6px; font-size: 10.5px; font-weight: 600; }
+.qrow-reset-count { font-size: 11px; margin-top: 2px; }
+.qrow-actions .btn { margin-left: 4px; }
+@media (max-width: 560px) {
+  .quota-table td.qrow-actions { white-space: normal; }
+}
+.qr-card-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.qr-req-note { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+.qr-history-body { max-height: 60vh; overflow: auto; }
+.qr-history-note { max-width: 220px; overflow-wrap: anywhere; }

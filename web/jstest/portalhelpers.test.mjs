@@ -9,6 +9,7 @@ import {
   setStoredPortalKey,
   clearStoredPortalKey,
   budgetSummary,
+  requestState,
   activitySentence,
   adaptDailyTokens
 } from '../static/js/portalhelpers.js';
@@ -94,6 +95,37 @@ test('budgetSummary: no limits is unlimited, missing data is unknown', () => {
   assert.equal(budgetSummary({ upstream_pools: [] }).kind, 'unlimited');
   assert.equal(budgetSummary({ key_quota: { limit: 0, used: 5 } }).kind, 'unlimited');
   assert.equal(budgetSummary(null).kind, 'unknown');
+});
+
+test('budgetSummary: copies reset_count and request onto key summary and model rows', () => {
+  const req = { id: 7, status: 'pending', reason: '', created_at: '2026-12-02T10:00:00Z' };
+  const keyMode = budgetSummary({
+    key_quota: { limit: 1000, used: 1000, period: 'weekly', reset_count: 2, request: req },
+  });
+  assert.equal(keyMode.reset_count, 2);
+  assert.deepEqual(keyMode.request, req);
+
+  const modelMode = budgetSummary({
+    model_quotas: [
+      { model_id: 'claude-opus-5-5', limit: 500, used: 500, period: 'weekly', reset_count: 1, request: req },
+      { model_id: 'claude-sonnet-5-5', limit: 500, used: 100, period: 'weekly' },
+    ],
+  });
+  assert.equal(modelMode.rows[0].reset_count, 1);
+  assert.deepEqual(modelMode.rows[0].request, req);
+  assert.equal(modelMode.rows[1].reset_count, 0);
+  assert.equal(modelMode.rows[1].request, null);
+});
+
+test('requestState: classifies quota row reset request state', () => {
+  assert.equal(requestState(null), 'none');
+  assert.equal(requestState({ used: 99, limit: 100 }), 'none');
+  assert.equal(requestState({ used: 100, limit: 100 }), 'can_request');
+  assert.equal(requestState({ used: 150, limit: 100, request: null }), 'can_request');
+  assert.equal(requestState({ used: 100, limit: 100, request: { status: 'pending' } }), 'pending');
+  assert.equal(requestState({ used: 100, limit: 100, request: { status: 'rejected', reason: 'Wait for Monday' } }), 'rejected');
+  assert.equal(requestState({ used: 100, limit: 100, request: { status: 'expired' } }), 'can_request');
+  assert.equal(requestState({ used: 100, limit: 100, inactive: true }), 'none');
 });
 
 test('activitySentence formats summary correctly for ranges and models', () => {

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"nineguard/internal/pricing"
 	"nineguard/internal/providers"
 	"nineguard/internal/proxy"
+	"nineguard/internal/sdkupdate"
 	"nineguard/internal/syslog"
 	"nineguard/internal/timeutil"
 	"nineguard/internal/traffic"
@@ -44,6 +46,7 @@ type Handler struct {
 	routerTarget string
 	limiter      *RateLimiter
 	maintenance  *maintenance.Manager
+	sdk          *sdkupdate.Checker
 }
 
 func (h *Handler) SetRateLimiter(l *RateLimiter) {
@@ -81,6 +84,7 @@ func New(am *auth.Manager, mm *models.Manager, tm *traffic.Manager, sm *syslog.M
 		syncReset:    make(chan struct{}, 1),
 		routerTarget: target,
 		limiter:      NewRateLimiter(),
+		sdk:          sdkupdate.New(),
 	}
 }
 
@@ -1387,6 +1391,16 @@ func (h *Handler) ExportUsageReport(w http.ResponseWriter, r *http.Request) {
 
 // ── API Keys & Upstream Settings Handlers ──
 
+func stripRawKeys(r *http.Request, list []keys.KeyInfo) {
+	user := auth.UserFromContext(r.Context())
+	if user != nil && user.Role == "admin" {
+		return
+	}
+	for i := range list {
+		list[i].RawKey = ""
+	}
+}
+
 // ListKeys serves GET /api/v1/keys. Without "page" it returns every key
 // ({"keys": [...]}, legacy shape used by dropdowns and scripts). With "page"
 // it returns one page: {"keys", "total", "page", "limit"}.
@@ -1403,6 +1417,7 @@ func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, http.StatusInternalServerError, "Failed to retrieve API keys")
 			return
 		}
+		stripRawKeys(r, list)
 		jsonResponse(w, http.StatusOK, map[string]interface{}{"keys": list})
 		return
 	}
@@ -1438,6 +1453,7 @@ func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "Failed to retrieve API keys")
 		return
 	}
+	stripRawKeys(r, pageRes.Keys)
 	jsonResponse(w, http.StatusOK, pageRes)
 }
 
@@ -1451,6 +1467,11 @@ func isValidQuotaPeriod(p string) bool {
 }
 
 func (h *Handler) CreateKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return
@@ -1525,6 +1546,11 @@ func (h *Handler) CreateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return
@@ -1615,6 +1641,11 @@ func (h *Handler) UpdateKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ToggleKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return
@@ -1643,7 +1674,37 @@ func (h *Handler) ToggleKey(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+func (h *Handler) RotateKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can rotate API keys")
+		return
+	}
+	if h.keys == nil {
+		jsonError(w, http.StatusBadRequest, "Keys manager not available")
+		return
+	}
+	id := r.PathValue("id")
+	k, err := h.keys.RotateKey(id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			jsonError(w, http.StatusNotFound, "API key not found")
+			return
+		}
+		slog.Error("failed to rotate key", "id", id, "error", err)
+		jsonError(w, http.StatusInternalServerError, "Failed to rotate API key")
+		return
+	}
+	h.logAudit(r, user.ID, user.Username, "key.rotate", id, "success", "name="+k.Name)
+	jsonResponse(w, http.StatusOK, k)
+}
+
 func (h *Handler) DeleteKey(w http.ResponseWriter, r *http.Request) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Role != "admin" {
+		jsonError(w, http.StatusForbidden, "Only administrators can manage API keys")
+		return
+	}
 	if h.keys == nil {
 		jsonError(w, http.StatusBadRequest, "Keys manager not available")
 		return

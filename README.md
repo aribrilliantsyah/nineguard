@@ -112,14 +112,16 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **OAuth Provider Accounts** | Connect Claude and OpenAI/Codex accounts in Providers using an embedded CLIProxyAPI SDK engine. Tokens are encrypted locally and refreshed automatically; administrators can reconnect, disable, or disconnect individual accounts. Custom HTTP upstreams remain supported. See [Provider Guide](docs/PROVIDERS.md). |
 | **Provider Identity Icons** | Choose bundled provider/router icons, automatic identity, or an HTTP(S) image URL. The Providers page groups connection details and account lifecycle actions in a mobile-friendly layout. |
 | **Direct SDK Limit Telemetry** | Claude/Codex OAuth providers automatically expose observed account limit percentages and reset times, without a 9router tracker. Quotas, `/quota`, and the portal distinguish waiting, stale, and incomplete snapshots. Refresh reads the SDK snapshot without sending a prompt. |
+| **SDK Update Notice** | Shows the embedded CLIProxyAPI SDK version under the sidebar brand for admins and shows a badge when a newer GitHub release is available (opt-out via `NINEGUARD_SDK_UPDATE_CHECK=off`). |
 | **Dual-Header & Anthropic Messages** | Native Anthropic `/v1/messages` protocol support alongside OpenAI `/v1/chat/completions`. Single unified `sk-ng-...` API key works across both `Authorization: Bearer` and Anthropic `x-api-key` headers with zero translation loss for extended thinking and prompt caching. |
-| **Client Key Management** | Issue and revoke scoped NineGuard API keys (`sk-ng-...`) to track consumption per agent. |
+| **Client Key Management** | Issue, rotate, and revoke scoped NineGuard API keys (`sk-ng-...`) to track consumption per agent. |
 | **Per-Key Model Access Control** | Enforce model permissions per API key (global wildcard `*`, dynamic Model Groups, or manual whitelist). |
 | **Model Groups** | Organize models into reusable groups (e.g. GPT Ecosystem, Claude) with dynamic synchronization to associated keys. |
 | **Model Firewall** | Enable/disable models instantly with HTTP 403 Forbidden enforcement. |
 | **Key Quotas & Rate Limiting** | Impose token budgets per API key (daily, weekly, monthly, lifetime) with soft post-facto gating, standard HTTP 429 responses, `Retry-After` headers (except lifetime quotas which never reset), and reset countdowns. Choose when quotas reset (timezone, time of day, weekday, day of month) globally or per key; changing it keeps current usage. |
 | **Model Quotas (Per Model)** | Alternative to Key Quota: keys can have individual token ceilings for specific models (e.g. `openai/gpt-4o` 50k/day, `anthropic/claude-sonnet` 1M/month). A key uses one mode at a time without losing settings of the inactive mode. When depleted, HTTP 429 `model_quota_exceeded` blocks only that specific model. |
-| **Quotas View & Alerts** | Dedicated **Quotas** view displaying usage across all keys and models (filterable by mode/status), "Quotas near limit" cards on the Dashboard, and inline quota status in the keys table. Alert threshold configured via `quota_warn_percent` (default 80%). |
+| **Quotas View & Alerts** | Dedicated **Quotas** view displaying usage across all keys and models (filterable by mode/status), "Quotas needing attention" card on the Dashboard, and inline quota status in the keys table. Alert threshold configured via `quota_warn_percent` (default 80%). |
+| **Manual Quota Reset & Requests** | Admins can reset any Key Quota or Model Quota row mid-window with full reset history and per-window **Reset Count** without altering traffic logs or schedules. Key holders can request a reset for exhausted quotas directly from `/portal` for admin approval or rejection. |
 | **Token Burn Velocity & Presets** | Monitor historical consumption velocity (24 hours, 7-day average, 30 days) per key to guide quota sizing with 1-click preset buttons (1.5x / 2x average) matching the selected reset period (daily, weekly, monthly). |
 | **Plugin Pipeline & Token Savers** | Trim tokens and modify requests automatically via built-in plugins (Headroom, Billion Context, Ponytail, Caveman) or external HTTP webhooks with global pipeline ordering and hierarchical overrides (Global $\rightarrow$ Model Group $\rightarrow$ API Key). |
 | **Secret Leak Guardrail (SecretGuard)** | Prevent leakage of API tokens (`sk-`, `ghp-`, `AKIA`), private keys, and environment secrets into upstream LLM prompts with regex inspection (Block HTTP 403, Redact in-flight, or Audit mode). |
@@ -316,6 +318,7 @@ The `.env` file is loaded automatically on startup. Only ports, authentication t
 | `NINEGUARD_DB_FILE` | `./data/nineguard.db` | Local SQLite database file path |
 | `NINEGUARD_AUTH_FILE` | `./data/auth.json` | Fallback authentication file path (optional) |
 | `NINEGUARD_ENCRYPTION_KEY` | *(Auto-generated)* | AES-256 master key (32 bytes / 64 hex characters) for Secret Vault. If empty, NineGuard generates and persists a key at `data/.master.key` (mode 0600). |
+| `NINEGUARD_CORS_ORIGINS` | *(empty)* | Comma-separated exact browser origins allowed to call `/v1`, `/v1/*`, and `/v1beta/*` (e.g. `https://<app-domain>`). Empty disables CORS. |
 
 *Note: Upstream providers are managed dynamically through the Web UI (Providers view) and persisted in SQLite; target URLs do not need to be hardcoded in `.env`.*
 
@@ -549,6 +552,7 @@ curl -b cookies.txt -X PUT http://localhost:8080/api/v1/model-groups/GROUP_ID \
 * `POST /api/v1/keys` — Generate new API key with model permissions and quota limits.
 * `PUT /api/v1/keys/{id}` — Update key name, permissions, and quota configuration.
 * `POST /api/v1/keys/{id}/toggle` — Enable / disable API key.
+* `POST /api/v1/keys/{id}/rotate` — Rotate API key secret in place (admin only); old secret stops working immediately.
 * `DELETE /api/v1/keys/{id}` — Revoke / delete API key.
 * `GET /api/v1/keys/{id}/velocity` — Historical token consumption velocity (24h, 7d avg, 30d).
 * `GET /api/v1/keys/{id}/model-velocity?model=<id>` — Historical velocity for specific model under key.

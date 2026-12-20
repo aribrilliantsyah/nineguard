@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"nineguard/internal/auth"
 	"nineguard/internal/keys"
 )
 
@@ -70,6 +71,9 @@ func (h *Handler) GetKey(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "API key not found")
 		return
 	}
+	if user := auth.UserFromContext(r.Context()); user == nil || user.Role != "admin" {
+		k.RawKey = ""
+	}
 	jsonResponse(w, http.StatusOK, k)
 }
 
@@ -79,12 +83,20 @@ func (h *Handler) GetQuotas(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, http.StatusOK, keys.QuotaOverview{WarnPercent: 80, Keys: []keys.OverviewKey{}})
 		return
 	}
-	ov, err := h.keys.QuotaOverview(h.traffic.GetQuotaWarnPercent(), time.Now())
+	now := time.Now()
+	ov, err := h.keys.QuotaOverview(h.traffic.GetQuotaWarnPercent(), now)
 	if err != nil {
 		slog.Error("failed to build quota overview", "error", err)
 		jsonError(w, http.StatusInternalServerError, "Failed to retrieve quotas")
 		return
 	}
+	pending, err := h.keys.PendingRequestCount(now)
+	if err != nil {
+		slog.Error("failed to count pending reset requests", "error", err)
+		jsonError(w, http.StatusInternalServerError, "Failed to retrieve quotas")
+		return
+	}
+	ov.Summary.PendingRequests = pending
 	jsonResponse(w, http.StatusOK, ov)
 }
 

@@ -246,7 +246,12 @@ func GetQuotaUsage(d *db.DB, apiKeyID string, period string, rule ResetRule, now
 		return 0, time.Time{}, nil
 	}
 	start, resetAt := CalcQuotaWindow(period, rule, now)
-	usage, args := usageFrom("api_key_id = ? AND timestamp >= ?", []any{apiKeyID, start.UTC().Format(timeutil.SQLiteLayout)})
+	// The window starts at the later of its start and the key's last manual Quota Reset.
+	// A rollup row's timestamp is its day start, so a rolled-up day that began before the
+	// reset is left out whole.
+	usage, args := usageFrom(`api_key_id = ?
+		AND timestamp >= MAX(?, COALESCE((SELECT MAX(reset_at) FROM quota_resets WHERE api_key_id = ? AND scope = 'key' AND model_id = ''), ''))`,
+		[]any{apiKeyID, start.UTC().Format(timeutil.SQLiteLayout), apiKeyID})
 	var consumed int64
 	err := d.QueryRow("SELECT COALESCE(SUM(total_tokens), 0) FROM "+usage, args...).Scan(&consumed)
 	if err != nil && err != sql.ErrNoRows {

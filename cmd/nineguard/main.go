@@ -18,6 +18,7 @@ import (
 
 	"nineguard/internal/auth"
 	"nineguard/internal/config"
+	"nineguard/internal/cors"
 	"nineguard/internal/db"
 	"nineguard/internal/handler"
 	"nineguard/internal/keys"
@@ -355,17 +356,25 @@ func main() {
 	mux.HandleFunc("GET /api/v1/database/backup", h.BackupDatabase)
 	mux.HandleFunc("POST /api/v1/database/prune", h.PruneDatabase)
 
+	mux.HandleFunc("GET /api/v1/system/sdk", h.SDKStatus)
+
 	mux.HandleFunc("GET /api/v1/keys", h.ListKeys)
 	mux.HandleFunc("POST /api/v1/keys", h.CreateKey)
 	mux.HandleFunc("PUT /api/v1/keys/{id}", h.UpdateKey)
 	mux.HandleFunc("POST /api/v1/keys/{id}", h.UpdateKey)
 	mux.HandleFunc("POST /api/v1/keys/{id}/toggle", h.ToggleKey)
+	mux.HandleFunc("POST /api/v1/keys/{id}/rotate", h.RotateKey)
 	mux.HandleFunc("DELETE /api/v1/keys/{id}", h.DeleteKey)
 	mux.HandleFunc("GET /api/v1/keys/{id}/velocity", h.GetKeyVelocity)
 	mux.HandleFunc("GET /api/v1/keys/{id}/model-velocity", h.GetKeyModelVelocity)
 	mux.HandleFunc("GET /api/v1/keys/{id}/usage", h.GetKeyUsage)
 	mux.HandleFunc("GET /api/v1/keys/{id}", h.GetKey)
 	mux.HandleFunc("GET /api/v1/quotas", h.GetQuotas)
+	mux.HandleFunc("POST /api/v1/keys/{id}/quota-resets", h.ResetKeyQuota)
+	mux.HandleFunc("GET /api/v1/keys/{id}/quota-resets", h.ListKeyQuotaResets)
+	mux.HandleFunc("GET /api/v1/quota-reset-requests", h.ListResetRequests)
+	mux.HandleFunc("POST /api/v1/quota-reset-requests/{id}/approve", h.ApproveResetRequest)
+	mux.HandleFunc("POST /api/v1/quota-reset-requests/{id}/reject", h.RejectResetRequest)
 	mux.HandleFunc("POST /api/v1/quotas/reset-preview", h.PreviewQuotaReset)
 	mux.HandleFunc("GET /api/v1/settings/quota-reset-schedule", h.GetGlobalResetSchedule)
 	mux.HandleFunc("POST /api/v1/settings/quota-reset-schedule", h.SetGlobalResetSchedule)
@@ -431,7 +440,7 @@ func main() {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	finalHandler := authMgr.RequireAuthMiddleware(rootHandler)
+	finalHandler := cors.Middleware(cfg.CORSOrigins)(authMgr.RequireAuthMiddleware(rootHandler))
 
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,
@@ -514,6 +523,9 @@ func main() {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				_ = server.Shutdown(ctx)
+				ectx, ecancel := context.WithTimeout(context.Background(), 15*time.Second)
+				_ = providerEngine.Close(ectx)
+				ecancel()
 				os.Exit(0)
 			},
 		})
@@ -587,6 +599,9 @@ menuLoop:
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				_ = server.Shutdown(ctx)
+				ectx, ecancel := context.WithTimeout(context.Background(), 15*time.Second)
+				_ = providerEngine.Close(ectx)
+				ecancel()
 				os.Exit(0)
 			})
 			if shouldExit {

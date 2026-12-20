@@ -82,7 +82,20 @@ export function budgetSummary(quota) {
   const toRow = (m) => {
     const used = Math.max(0, m.used || 0);
     const pct = Math.min(100, (used / m.limit) * 100);
-    return { modelId: m.model_id, used, limit: m.limit, left: Math.max(0, m.limit - used), pct, period: m.period || '', resetAt: m.reset_at || null, tone: budgetTone(pct), reason: m.inactive_reason || '' };
+    return {
+      modelId: m.model_id,
+      used,
+      limit: m.limit,
+      left: Math.max(0, m.limit - used),
+      pct,
+      period: m.period || '',
+      resetAt: m.reset_at || null,
+      tone: budgetTone(pct),
+      reason: m.inactive_reason || '',
+      inactive: Boolean(m.inactive),
+      reset_count: m.reset_count || 0,
+      request: m.request || null,
+    };
   };
   const rows = all.filter((m) => !m.inactive).map(toRow);
   const inactive = all.filter((m) => m.inactive).map(toRow);
@@ -103,9 +116,32 @@ export function budgetSummary(quota) {
   if (kq && kq.limit > 0) {
     const used = Math.max(0, kq.used || 0);
     const pct = Math.min(100, (used / kq.limit) * 100);
-    return { kind: 'key', used, limit: kq.limit, left: Math.max(0, kq.limit - used), pct, period: kq.period || '', resetAt: kq.reset_at || null, tone: budgetTone(pct) };
+    return {
+      kind: 'key',
+      used,
+      limit: kq.limit,
+      left: Math.max(0, kq.limit - used),
+      pct,
+      period: kq.period || '',
+      resetAt: kq.reset_at || null,
+      tone: budgetTone(pct),
+      reset_count: kq.reset_count || 0,
+      request: kq.request || null,
+    };
   }
   return { kind: 'unlimited', inactive: [] };
+}
+
+// Portal reset request state for a key or model quota row:
+// 'none' | 'can_request' | 'pending' | 'rejected'.
+export function requestState(row) {
+  if (!row || row.inactive || !(row.limit > 0) || (row.used || 0) < row.limit) {
+    return 'none';
+  }
+  const status = row.request?.status;
+  if (status === 'pending') return 'pending';
+  if (status === 'rejected') return 'rejected';
+  return 'can_request';
 }
 
 // "daily" -> "daily", "total" -> "lifetime"; used in "of your 1M daily budget".

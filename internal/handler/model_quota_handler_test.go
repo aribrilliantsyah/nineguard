@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"nineguard/internal/auth"
 	"nineguard/internal/db"
 	"nineguard/internal/handler"
 	"nineguard/internal/keys"
@@ -48,6 +49,7 @@ func newMQH(t *testing.T) *mqH {
 
 func (e *mqH) call(fn http.HandlerFunc, method, path, body, id string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
+	req = req.WithContext(auth.ContextWithUser(req.Context(), &auth.User{ID: 1, Username: "admin", Role: "admin"}))
 	if id != "" {
 		req.SetPathValue("id", id)
 	}

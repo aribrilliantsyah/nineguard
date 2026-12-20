@@ -21,6 +21,8 @@ NineGuard dirancang berdasarkan prinsip:
        │
        │ HTTP POST /v1/chat/completions (atau /v1/messages, /v1/responses)
        │ Header: Authorization: Bearer sk-ng-... (atau x-api-key: sk-ng-... untuk /v1/messages, ADR 0014)
+       ├── CORS Opt-in (/v1, /v1/*, /v1beta/*; jika NINEGUARD_CORS_ORIGINS diisi)
+       │     └── Preflight OPTIONS dari origin terdaftar ──► 204 (sebelum auth/proxy)
        ▼
 [2. NineGuard Security Interceptor]
        │
@@ -84,7 +86,7 @@ NineGuard dirancang berdasarkan prinsip:
    * `internal/providerengine` mengelola login OAuth Claude/Codex, akun terikat provider, katalog model, serta refresh token. Kredensial disimpan terenkripsi melalui vault/SQLite, bukan file token plaintext. Listener engine hanya loopback dengan secret internal; endpoint pengelolaan publik tetap memerlukan admin NineGuard.
    * Telemetry limit provider SDK dibaca pasif dari snapshot header respons CLIProxyAPI. Refresh kuota tidak mengirim prompt atau memperbarui grant. Sumber `sdk` dipilih otomatis dari backend; tracker HTTP 9router/NineGuard tetap terpisah. Ringkasan client menyembunyikan identitas akun dan memakai persentase sisa terendah, bukan menjumlah token yang tidak diketahui.
 3. **`internal/keys`:**
-   * Mengelola siklus hidup API key client NineGuard (`sk-ng-...`).
+   * Mengelola siklus hidup API key client NineGuard (`sk-ng-...`), termasuk rotasi secret di tempat yang mempertahankan ID, konfigurasi, kuota, dan riwayat key sambil langsung membatalkan secret lama dari cache.
    * Melakukan verifikasi token cepat berbasis memory cache.
 4. **`internal/models`:**
    * Bertindak sebagai firewall model. Model yang dinonaktifkan langsung dicegat sebelum menyentuh upstream.
@@ -108,6 +110,8 @@ Jadwal global kosong secara bawaan, jadi key yang sudah ada tidak berubah perila
 **Mengubah jadwal tidak menghitung ulang pemakaian.** Saat jadwal efektif sebuah key berubah (edit jadwal key, edit jadwal global, atau menghapus override), jendela yang sedang berjalan disimpan sebagai **Transitional Window**: awalnya tetap, dan berakhir di reset pertama dari jadwal baru. Setelah itu jendela kembali dihitung normal. Satu jendela itu bisa lebih pendek atau lebih panjang dari biasanya. Ini disimpan di kolom `api_keys.quota_window_pins` (JSON per periode, berisi `start` dan `until`) dan kedaluwarsa sendiri, tanpa job pembersih. Contoh: reset bulanan tanggal 1 diganti ke tanggal 20 pada 17 Okt, maka jendela menjadi 1 Okt sampai 20 Okt, lalu 20 Okt sampai 20 Nov. Pemakaian 4,1M tetap 4,1M, sehingga key yang sedang diblokir tidak terbuka dan key yang aman tidak mendadak terblokir.
 
 **Penyimpanan:** `api_keys.quota_reset_schedule` (JSON, NULL berarti mengikuti jadwal global), `api_keys.quota_window_pins` (JSON), dan baris `settings` bernama `quota_reset_schedule` untuk jadwal global.
+
+**Manual Quota Reset (Reset Floor):** Admin dapat melakukan **Quota Reset** untuk satu baris Key Quota atau Model Quota di tengah jendela berjalan (ADR 0017). Setiap reset disimpan secara append-only di tabel `quota_resets` (`reset_at`), dan kueri pemakaian (`GetQuotaUsage`, `GetModelQuotaUsage`, `GetModelUsageSince`) menggunakan batas bawah efektif `MAX(awal_jendela, reset_at_terakhir)` untuk baris terkait. Tanggal reset berikutnya dan data log/laporan historis tidak berubah. Pemegang key juga dapat mengajukan **Quota Reset Request** melalui portal (`quota_reset_requests`, maksimal 1 pending per key dan baris yang sudah habis) untuk disetujui atau ditolak admin.
 
 **Pesan 429** menampilkan jam reset dalam timezone jadwal efektif key (mis. `at 14:00 WIB`), atau `UTC` bila memakai bawaan. `Retry-After` dalam detik sampai reset berikutnya, atau sampai akhir Transitional Window.
 
@@ -161,6 +165,10 @@ Untuk klien agent yang membajak perintah slash lokal (seperti Claude Desktop) at
 ### 3.6 Retensi Data & Traffic Rollup
 
 Detail traffic (`traffic_logs`) disimpan sampai admin membersihkannya di halaman **Database**. Saat "Traffic: keep last month" dijalankan, baris yang akan dihapus lebih dulu dirangkum ke tabel `traffic_rollup` (per hari dalam zona `rollup_timezone`, default Asia/Jakarta, per key, model, dan provider) dalam transaksi yang sama, lalu dihapus (ADR 0016). Usage Reports, Usage Summary (`/usage`), total key/model, Last Active, dan kuota lifetime menjumlahkan data mentah dan rangkuman, sehingga angkanya tidak berubah. Payload request/response hanya untuk inspeksi dan replay: disimpan 1–168 jam (default 24 jam, dibersihkan tiap jam) dan bisa dihapus semua dari halaman Database.
+
+### 3.7 Pemberitahuan Pembaruan SDK (SDK Update Notice)
+
+Gateway membaca versi terkompilasi `github.com/router-for-me/CLIProxyAPI/v8` dari build info dan menyajikannya kepada admin melalui rute terproteksi `GET /api/v1/system/sdk`. Pemeriksaan rilis terbaru di GitHub berjalan secara *lazy* di latar belakang tanpa memblokir request, dengan cache 12 jam dan *backoff* 1 jam saat gagal. Pemeriksaan keluar dapat dinonaktifkan dengan variabel lingkungan `NINEGUARD_SDK_UPDATE_CHECK=off`.
 
 ---
 

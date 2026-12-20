@@ -3,7 +3,9 @@
 import { api } from '../api.js';
 import { h, icon, emptyState, fmtNum, fmtCompact, fmtAgo } from '../ui.js';
 import { setRoute, store, on } from '../state.js';
-import { nearLimitRows, barTone, formatResetIn } from '../modelquotas.js';
+import { barTone, formatResetIn } from '../modelquotas.js';
+import { formatTokensCompact } from '../quotahelpers.js';
+import { isAdminUser, exhaustedItems, capAttentionItems, openResetDialog, approveResetRequest, openRejectDialog } from '../quotareset.js';
 import { upstreamAlertRows } from './upstream_quotas.js';
 import { formatCost, costTooltip } from '../costhelpers.js';
 
@@ -123,29 +125,50 @@ export function mount(root) {
   const STALE_SYNC_MS = 2 * 60 * 60 * 1000;
   const removedCard = h('div', { class: 'card mt removed-card', style: { display: 'none' } });
 
-  // ── Quotas near limit (ADR 0007): hidden unless some Key Quota or Model Quota is at the warning level ──
+  // ── Quotas needing attention (ADR 0007 / 0016): hidden unless there are pending requests or near/exhausted quotas ──
   const quotaCard = h('div', { class: 'card mt quota-card', style: { display: 'none' } });
 
   async function loadQuotaCard() {
     try {
-      const ov = await api.get('/quotas');
+      const [ov, reqRes] = await Promise.all([
+        api.get('/quotas'),
+        api.get('/quota-reset-requests?status=pending').catch(() => ({ requests: [] })),
+      ]);
       if (!alive) return;
-      const rows = nearLimitRows(ov.keys, 5);
-      if (!rows.length) { quotaCard.style.display = 'none'; quotaCard.replaceChildren(); return; }
+      const items = capAttentionItems(exhaustedItems(ov, reqRes?.requests || []));
+      if (!items.length) { quotaCard.style.display = 'none'; quotaCard.replaceChildren(); return; }
+      const admin = isAdminUser();
       quotaCard.style.display = '';
       quotaCard.replaceChildren(
         h('div', { class: 'card-head' },
-          h('div', null, h('h3', null, icon('alert'), ' Quotas near limit'),
-            h('p', { class: 'card-sub' }, `At or above ${ov.warn_percent}% of their limit.`)),
+          h('div', null, h('h3', null, icon('alert'), ' Quotas needing attention'),
+            h('p', { class: 'card-sub' }, `Pending reset requests, exhausted quotas, and rows at or above ${ov.warn_percent}% of their limit.`)),
           h('button', { class: 'btn btn-sm', type: 'button', onclick: () => setRoute('quotas', { status: 'near' }) }, 'View all \u2192')),
-        h('div', { class: 'removed-body' }, h('div', { class: 'removed-list' }, rows.map((r) => {
-          const tone = barTone(r.status);
+        h('div', { class: 'removed-body' }, h('div', { class: 'removed-list' }, items.map((item) => {
+          if (item.kind === 'request') {
+            return h('div', { class: 'removed-row quota-row' },
+              h('b', null, item.keyName),
+              h('span', { class: 'muted' }, item.label),
+              h('span', { class: 'badge warn' }, 'reset requested'),
+              h('span', { class: 'muted' }, `${formatTokensCompact(item.usage)} / ${formatTokensCompact(item.limit)}`),
+              item.note ? h('span', { class: 'muted qr-req-note', title: item.note }, item.note) : null,
+              item.createdAt ? h('span', { class: 'muted', title: item.createdAt }, fmtAgo(Date.parse(item.createdAt))) : null,
+              admin ? h('span', { class: 'qr-card-actions' },
+                h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => approveResetRequest(item.request, loadQuotaCard) }, 'Approve'),
+                h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openRejectDialog(item, loadQuotaCard) }, 'Reject'),
+              ) : null);
+          }
+          const tone = barTone(item.status);
+          const showReset = admin && item.status === 'exhausted';
           return h('div', { class: 'removed-row quota-row' },
-            h('b', null, r.keyName), h('span', { class: 'muted' }, r.label),
+            h('b', null, item.keyName),
+            h('span', { class: 'muted' }, item.label),
+            item.status === 'near' ? h('span', { class: 'badge warn' }, 'near limit') : null,
             h('span', { style: { marginLeft: 'auto' } },
-              h('span', { class: `qbar ${tone}`, style: { width: '80px' } }, h('i', { style: { width: `${Math.min(100, r.percent)}%` } })),
-              h('span', { class: `qpct ${tone}` }, `${r.percent}%`)),
-            h('span', { class: 'muted' }, r.resetAt ? formatResetIn(r.resetAt) : 'never'));
+              h('span', { class: `qbar ${tone}`, style: { width: '80px' } }, h('i', { style: { width: `${Math.min(100, item.percent)}%` } })),
+              h('span', { class: `qpct ${tone}` }, `${item.percent}%`)),
+            h('span', { class: 'muted' }, item.resetAt ? formatResetIn(item.resetAt) : 'never'),
+            showReset ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openResetDialog(item.key, item.row, loadQuotaCard) }, 'Reset') : null);
         }))));
     } catch {
       // Optional card: never let it break the dashboard.

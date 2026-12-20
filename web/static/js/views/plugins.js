@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { h, icon, toast, formDialog, confirmDialog, copy, emptyState, searchableSelect } from '../ui.js';
 import { store } from '../state.js';
 import { scopeLabel, scopeSubLabel, sortPipeline, warningBannerText, appliesToSummary } from '../pluginhelpers.js';
+import { isAdminUser } from '../quotareset.js';
 
 // SecretGuard handling modes, shared by the enable prompt and the settings drawer.
 const SECRETGUARD_MODES = [
@@ -1171,6 +1172,21 @@ export function mount(root) {
   const probeCard = h('div', { class: 'card', style: { padding: '16px' } });
 
   function renderProbe() {
+    if (!isAdminUser()) {
+      probeCard.replaceChildren(
+        h('div', { class: 'card-head' },
+          h('div', null,
+            h('h2', null, 'Live Plugin & Endpoint Probe'),
+            h('p', { class: 'card-sub' }, 'Test the full pipeline (Agent → NineGuard Plugins → Upstream) and inspect transformed response style in real time.')
+          )
+        ),
+        h('div', { style: { padding: '16px' } },
+          h('div', { class: 'note' }, 'Running the probe needs an administrator, because it sends a real API key.')
+        )
+      );
+      return;
+    }
+
     const activeKeys = keysList.filter((k) => k.is_active !== false);
     const keySelect = h('select', { class: 'select', 'aria-label': 'API key', style: { minWidth: '220px' } },
       ...activeKeys.map((k) => h('option', { value: k.raw_key || k.key, 'data-id': k.id }, `${k.name} (${k.key})`))
