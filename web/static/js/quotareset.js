@@ -22,20 +22,46 @@ export function resetTotalTooltip(row) {
   return t > 0 ? `${t} total` : '';
 }
 
-// Orders pending requests first (oldest first), then exhausted rows without a pending
-// request, then near rows. A row with a pending request appears once, as the request.
-export function exhaustedItems(overview, requests) {
+function activePendingRequests(requests) {
   const reqList = Array.isArray(requests) ? requests : (requests?.requests || []);
-  const pendingReqs = reqList
+  return reqList
     .filter((r) => r && r.status === 'pending' && !r.expired)
     .sort((a, b) => {
       const ta = Date.parse(a.created_at || '') || 0;
       const tb = Date.parse(b.created_at || '') || 0;
       return ta !== tb ? ta - tb : (a.id || 0) - (b.id || 0);
     });
+}
+
+function requestRowKey(keyId, scope, modelId) {
+  return `${keyId}\0${scope}\0${String(modelId || '').toLowerCase()}`;
+}
+
+export function pendingRequestIndex(requests) {
+  const map = new Map();
+  for (const r of activePendingRequests(requests)) {
+    const k = requestRowKey(r.key_id, r.scope, r.model_id);
+    if (!map.has(k)) map.set(k, r);
+  }
+  return map;
+}
+
+export function requestForRow(index, keyId, scope, modelId) {
+  if (!index) return null;
+  return index.get(requestRowKey(keyId, scope, modelId)) || null;
+}
+
+export function requestsForKey(requests, keyId) {
+  return activePendingRequests(requests).filter((r) => r.key_id === keyId).length;
+}
+
+// Orders pending requests first (oldest first), then exhausted rows without a pending
+// request, then near rows. A row with a pending request appears once, as the request.
+export function exhaustedItems(overview, requests) {
+  const pendingReqs = activePendingRequests(requests);
 
   const pendingKeys = new Set(
-    pendingReqs.map((r) => `${r.key_id}\0${r.scope}\0${String(r.model_id || '').toLowerCase()}`),
+    pendingReqs.map((r) => requestRowKey(r.key_id, r.scope, r.model_id)),
   );
   const keyMap = new Map((overview?.keys || []).map((k) => [k.id, k]));
 

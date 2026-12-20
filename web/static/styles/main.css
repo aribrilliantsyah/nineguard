@@ -2592,6 +2592,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* quota reset: sidebar badge, row count label, card actions, history dialog */
 .side-link .side-badge { height: 17px; padding: 0 6px; font-size: 10.5px; font-weight: 600; }
 .qrow-reset-count { font-size: 11px; margin-top: 2px; }
+.qrow-actions .btn { margin-left: 4px; }
+@media (max-width: 560px) {
+  .quota-table td.qrow-actions { white-space: normal; }
+}
 .qr-card-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .qr-req-note { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
 .qr-history-body { max-height: 60vh; overflow: auto; }

@@ -1,13 +1,16 @@
 // Quotas: every API key with its Key Quota or Model Quotas, usage and reset (ADR 0007).
 import { api } from '../api.js';
-import { h, icon, emptyState, fmtNum, debounce, skeletonRows, menu } from '../ui.js';
+import { h, icon, emptyState, fmtNum, fmtDateTime, debounce, skeletonRows, menu } from '../ui.js';
 import { patchRoute, getRoute } from '../state.js';
 import { formatTokensCompact } from '../quotahelpers.js';
 import { barTone, formatResetIn, filterQuotaKeys, quotaFiltersFromParams, aggregateModelQuotas } from '../modelquotas.js';
 import { renderUpstreamQuotas } from './upstream_quotas.js';
 import { openGlobalScheduleDialog } from './globalschedule.js';
 import { nextResetText } from '../resetschedule.js';
-import { isAdminUser, resetLabel, resetTotalTooltip, openResetDialog, openHistoryDialog } from '../quotareset.js';
+import {
+  isAdminUser, resetLabel, resetTotalTooltip, openResetDialog, openHistoryDialog,
+  pendingRequestIndex, requestForRow, requestsForKey, approveResetRequest, openRejectDialog,
+} from '../quotareset.js';
 
 const PERIOD_LABEL = { daily: 'daily', weekly: 'weekly', monthly: 'monthly', total: 'lifetime' };
 const REASON_LABEL = { removed: 'removed', disabled: 'disabled', no_access: 'no access' };
@@ -15,6 +18,8 @@ const REASON_LABEL = { removed: 'removed', disabled: 'disabled', no_access: 'no 
 export function mount(root, initialParams) {
   let alive = true;
   let data = null;
+  let requests = [];
+  let reqIndex = new Map();
   let error = '';
   const initParams = initialParams || (typeof getRoute === 'function' ? getRoute()?.params : {}) || {};
   let filters = quotaFiltersFromParams(initParams);
@@ -157,21 +162,53 @@ export function mount(root, initialParams) {
     return btn;
   }
 
+  function resetRequestBadge(req) {
+    if (!req) return null;
+    const ms = req.created_at ? Date.parse(req.created_at) : NaN;
+    const when = Number.isFinite(ms) ? fmtDateTime(ms) : (req.created_at || '');
+    const tip = [req.note, when].filter(Boolean).join(' · ') || 'Pending reset request';
+    return h('span', { class: 'badge warn', style: { marginLeft: '6px' }, title: tip }, 'Reset requested');
+  }
+
+  function resetActionButtons(k, req) {
+    if (!req || !isAdminUser()) return [];
+    const stop = (e) => e.stopPropagation();
+    const item = {
+      id: req.id,
+      keyName: req.key_name || k.name,
+      label: req.scope === 'key' ? 'all models' : (req.model_id || ''),
+    };
+    return [
+      h('button', {
+        class: 'btn btn-sm btn-primary', type: 'button',
+        onclick: (e) => { e.stopPropagation(); approveResetRequest(req, load); },
+        onkeydown: stop,
+      }, 'Approve'),
+      h('button', {
+        class: 'btn btn-sm', type: 'button',
+        onclick: (e) => { e.stopPropagation(); openRejectDialog(item, load); },
+        onkeydown: stop,
+      }, 'Reject'),
+    ];
+  }
+
   function modelRow(k, r, tz) {
     const inactive = r.inactive;
+    const req = requestForRow(reqIndex, k.id, 'model', r.model_id);
     const items = !inactive && isAdminUser()
       ? [{ icon: 'refresh', text: 'Reset quota\u2026', onClick: () => openResetDialog(k, r, load) }]
       : [];
     return h('tr', { class: inactive ? 'qrow-inactive' : '' },
       h('td', { style: { paddingLeft: '30px' } }, h('code', { style: { fontSize: '12px' } }, r.model_id), ' ',
         inactive ? h('span', { class: 'badge removed' }, REASON_LABEL[r.inactive_reason] || 'inactive')
-          : r.status === 'exhausted' ? h('span', { class: 'badge err' }, 'exhausted') : null),
+          : r.status === 'exhausted' ? h('span', { class: 'badge err' }, 'exhausted') : null,
+        resetRequestBadge(req)),
       h('td'),
       inactive ? h('td') : usageCell(r),
       h('td', null, inactive ? h('span', { class: 'muted' }, 'not enforced') : bar(r.status, r.percent)),
       h('td', { class: 'muted' }, PERIOD_LABEL[r.quota_period] || r.quota_period),
       inactive ? h('td') : resetCell(r, tz),
-      h('td', { class: 'qrow-actions' }, rowMenuBtn(`Quota actions for ${r.model_id}`, items)));
+      h('td', { class: 'qrow-actions' }, ...resetActionButtons(k, req), rowMenuBtn(`Quota actions for ${r.model_id}`, items)));
   }
 
   const keyTz = (k) => (k.effective_quota_reset_schedule ? k.effective_quota_reset_schedule.timezone : 'UTC');
@@ -194,7 +231,8 @@ export function mount(root, initialParams) {
   }
 
   function keyRows(k) {
-    const open = toggled.has(k.id) ? toggled.get(k.id) : (k.status === 'near' || k.status === 'exhausted');
+    const reqCount = requestsForKey(requests, k.id);
+    const open = toggled.has(k.id) ? toggled.get(k.id) : (k.status === 'near' || k.status === 'exhausted' || reqCount > 0);
     const name = h('span', { class: 'strong' }, k.name);
     const disabled = k.is_active ? null : h('span', { class: 'badge', style: { marginLeft: '6px' } }, 'disabled');
     const actions = h('td', { class: 'qrow-actions' }, editKeyBtn(k));
@@ -214,6 +252,9 @@ export function mount(root, initialParams) {
       const flag = agg.exhausted
         ? h('span', { class: 'badge err', style: { marginLeft: '6px' } }, `${agg.exhausted} exhausted`)
         : agg.near ? h('span', { class: 'badge warn', style: { marginLeft: '6px' } }, `${agg.near} near limit`) : null;
+      const reqBadge = reqCount > 0
+        ? h('span', { class: 'badge warn', style: { marginLeft: '6px' } }, `${reqCount} reset request${reqCount === 1 ? '' : 's'}`)
+        : null;
       const label = open ? 'Hide per-model limits' : 'Show per-model limits';
       // The chevron's click bubbles to the row, which owns the toggle.
       const chevron = h('button', { class: 'icon-btn sm qrow-chevron', type: 'button', 'aria-expanded': String(open), 'aria-label': label, title: label },
@@ -227,7 +268,7 @@ export function mount(root, initialParams) {
           toggleKey(k.id, open);
         },
       },
-        h('td', null, chevron, name, disabled, h('span', { class: 'muted', style: { marginLeft: '6px' } }, countText), flag),
+        h('td', null, chevron, name, disabled, h('span', { class: 'muted', style: { marginLeft: '6px' } }, countText), flag, reqBadge),
         h('td', null, h('span', { class: 'badge' }, 'per model')),
         agg.active
           ? h('td', { title: 'Sum of the active per-model limits' }, `${formatTokensCompact(agg.used)} / ${formatTokensCompact(agg.limit)}`)
@@ -239,13 +280,14 @@ export function mount(root, initialParams) {
       return [head, ...(open ? rows.map((r) => modelRow(k, r, keyTz(k))) : [])];
     }
     const q = k.key_quota;
+    const req = requestForRow(reqIndex, k.id, 'key', '');
     const keyMenuItems = [
       ...(isAdminUser() && q ? [{ icon: 'refresh', text: 'Reset quota\u2026', onClick: () => openResetDialog(k, q, load) }] : []),
       { icon: 'clock', text: 'History', onClick: () => openHistoryDialog(k) },
     ];
-    actions.append(rowMenuBtn(`Quota actions for ${k.name}`, keyMenuItems));
+    actions.append(...resetActionButtons(k, req), rowMenuBtn(`Quota actions for ${k.name}`, keyMenuItems));
     return [h('tr', null,
-      h('td', null, name, disabled),
+      h('td', null, name, disabled, resetRequestBadge(req)),
       h('td', null, h('span', { class: 'badge' }, 'key')),
       q ? usageCell(q) : h('td', null, h('span', { class: 'muted' }, 'unlimited')),
       h('td', null, q ? bar(q.status, q.percent) : ''),
@@ -289,7 +331,19 @@ export function mount(root, initialParams) {
   }
 
   async function load() {
-    try { data = await api.get('/quotas'); error = ''; } catch (e) { data = null; error = e.message; }
+    try {
+      const [qRes, rRes] = await Promise.all([
+        api.get('/quotas'),
+        api.get('/quota-reset-requests?status=pending').catch(() => ({ requests: [] })),
+      ]);
+      data = qRes;
+      requests = rRes?.requests || [];
+      reqIndex = pendingRequestIndex(requests);
+      error = '';
+    } catch (e) {
+      data = null;
+      error = e.message;
+    }
     render();
   }
 

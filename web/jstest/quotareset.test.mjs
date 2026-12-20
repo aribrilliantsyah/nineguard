@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetLabel, exhaustedItems, capAttentionItems } from '../static/js/quotareset.js';
+import {
+  resetLabel, exhaustedItems, capAttentionItems,
+  pendingRequestIndex, requestForRow, requestsForKey,
+} from '../static/js/quotareset.js';
 
 test('resetLabel formats reset_count for current window', () => {
   assert.equal(resetLabel(null), '');
@@ -128,4 +131,33 @@ test('capAttentionItems keeps all pending requests and caps non-request rows at 
   );
   assert.equal(capped.filter((it) => it.kind === 'request').length, 2);
   assert.equal(capped.filter((it) => it.kind === 'row').length, 5);
+});
+
+test('pendingRequestIndex and requestForRow match case-insensitively, ignore expired/non-pending, and pick oldest', () => {
+  const requests = [
+    { id: 2, key_id: 'k1', scope: 'model', model_id: 'anthropic/claude-opus-5-5', status: 'pending', expired: false, created_at: '2026-12-02T10:00:00Z' },
+    { id: 1, key_id: 'k1', scope: 'model', model_id: 'anthropic/CLAUDE-OPUS-5-5', status: 'pending', expired: false, created_at: '2026-12-02T08:00:00Z' },
+    { id: 3, key_id: 'k1', scope: 'model', model_id: 'anthropic/claude-sonnet-5-5', status: 'pending', expired: true, created_at: '2026-12-01T08:00:00Z' },
+    { id: 4, key_id: 'k1', scope: 'model', model_id: 'anthropic/claude-haiku-5-5', status: 'approved', expired: false, created_at: '2026-12-01T08:00:00Z' },
+    { id: 5, key_id: 'k2', scope: 'key', model_id: '', status: 'pending', expired: false, created_at: '2026-12-02T09:00:00Z' },
+  ];
+
+  const idx = pendingRequestIndex({ requests });
+
+  // Case-insensitive match and oldest created_at wins
+  const opusReq = requestForRow(idx, 'k1', 'model', 'anthropic/Claude-Opus-5-5');
+  assert.equal(opusReq?.id, 1);
+
+  // Expired and non-pending are ignored
+  assert.equal(requestForRow(idx, 'k1', 'model', 'anthropic/claude-sonnet-5-5'), null);
+  assert.equal(requestForRow(idx, 'k1', 'model', 'anthropic/claude-haiku-5-5'), null);
+
+  // Key-scope request matches 'key' with '', not 'model'
+  assert.equal(requestForRow(idx, 'k2', 'key', '')?.id, 5);
+  assert.equal(requestForRow(idx, 'k2', 'model', 'x'), null);
+
+  // requestsForKey counts all pending non-expired requests regardless of whether model row still exists
+  assert.equal(requestsForKey(requests, 'k1'), 2);
+  assert.equal(requestsForKey(requests, 'k2'), 1);
+  assert.equal(requestsForKey([{ id: 9, key_id: 'k3', scope: 'model', model_id: 'removed/model', status: 'pending', expired: false }], 'k3'), 1);
 });
