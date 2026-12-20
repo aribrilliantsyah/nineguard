@@ -1,7 +1,7 @@
 # Key Rotation, Key Access Hardening, and Reset Requests on Quotas
 
 - Date: 2026-12-20
-- Status: Draft
+- Status: Implemented
 - Scope: three parts, built in this order. (1) An admin rotates a client API key's secret. (2) Key routes and raw keys become admin-only on the server. (3) Pending quota reset requests can be approved or rejected from the Quotas & limits page.
 
 ## Why
