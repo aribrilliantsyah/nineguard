@@ -1071,7 +1071,7 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 						rem = 0
 					}
 					var resetTime *time.Time
-					if !resetAt.IsZero() {
+					if !resetAt.IsZero() && keyInfo.QuotaPeriod != "total" {
 						resetTime = &resetAt
 					}
 					start, _ := traffic.CalcQuotaWindow(keyInfo.QuotaPeriod, keyInfo.ResetRule, now)
@@ -1108,7 +1108,7 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 							rem = 0
 						}
 						var resetTime *time.Time
-						if !resetAt.IsZero() {
+						if !resetAt.IsZero() && mq.QuotaPeriod != "total" {
 							resetTime = &resetAt
 						}
 						reason := ""

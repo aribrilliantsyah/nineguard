@@ -455,3 +455,24 @@ func TestProxySelfServiceReset(t *testing.T) {
 		})
 	}
 }
+
+// A lifetime quota never resets, so /v1/quota must not report its far-future window end.
+func TestQuotaTotalPeriodHasNoResetAt(t *testing.T) {
+	e := newResetReqEnv(t)
+	if _, err := e.d.Exec(`INSERT INTO models (id, name, provider_id, enabled) VALUES ('p/m', 'm', 'p', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for name, opts := range map[string]keys.CreateKeyOptions{
+		"key":   {QuotaLimit: 1000, QuotaPeriod: "total"},
+		"model": {QuotaMode: "model", ModelQuotas: []keys.ModelQuota{{ModelID: "p/m", QuotaLimit: 1000, QuotaPeriod: "total"}}},
+	} {
+		k, err := e.km.CreateKeyWithOptions(name, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := e.do(t, http.MethodGet, "/v1/quota", k.RawKey, "").Body.String()
+		if !strings.Contains(body, `"period":"total"`) || strings.Contains(body, "9999-") {
+			t.Errorf("%s mode: want a total quota without reset_at, got %s", name, body)
+		}
+	}
+}
