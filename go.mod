@@ -6,7 +6,7 @@ require (
 	github.com/getlantern/systray v1.2.2
 	github.com/gin-gonic/gin v1.12.0
 	github.com/mattn/go-isatty v0.0.24
-	github.com/router-for-me/CLIProxyAPI/v8 v8.1.32
+	github.com/router-for-me/CLIProxyAPI/v8 v8.1.36
 	github.com/sirupsen/logrus v1.9.3
 	golang.org/x/crypto v0.61.0
 	golang.org/x/term v0.49.0

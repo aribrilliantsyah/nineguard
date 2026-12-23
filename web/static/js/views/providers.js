@@ -4,6 +4,7 @@ import { h, icon, toast, emptyState, formDialog, confirmDialog, passwordField, f
 import { PROVIDER_ICONS, providerMark } from '../providericons.js';
 import { openProviderLogin } from '../provideroauth.js';
 import { openCostSettingsModal } from '../costmodal.js';
+import { store, on, hasSdkUpdate } from '../state.js';
 
 // Anthropic API keys expose no quota endpoint; usage lives in the Claude Console.
 export const ANTHROPIC_CONSOLE_USAGE_URL = 'https://platform.claude.com/settings/usage';
@@ -20,10 +21,22 @@ export function mount(root) {
   const configBtn = h('button', { class: 'btn', type: 'button', 'aria-haspopup': 'menu', onclick: () => menu(configBtn, [
     { icon: 'dollar-sign', text: 'Cost & currency', onClick: () => openCostSettingsModal() },
   ]) }, icon('settings'), 'Configure');
+  const sdkNotice = h('div');
+  function paintSdkNotice() {
+    if (!hasSdkUpdate()) return sdkNotice.replaceChildren();
+    const s = store.sdk;
+    sdkNotice.replaceChildren(h('div', { class: 'note warn sdk-notice' }, icon('info'), h('span', null,
+      `CLIProxyAPI SDK ${s.latest} is available (this build has ${s.current}). Updating needs a new NineGuard build.`,
+      s.update === 'major' ? ' This is a new major version and needs code changes.' : '',
+      ' ', h('a', { href: s.latest_url || '#', target: '_blank', rel: 'noopener noreferrer' }, 'Release notes'))));
+  }
+  paintSdkNotice();
+  const offSdk = on('sdk', paintSdkNotice);
   root.append(h('div', { class: 'page' },
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Providers'), h('p', null, 'Connect an account or route requests through your own upstream gateway.')),
       h('div', { class: 'page-actions' }, configBtn,
         h('button', { class: 'btn btn-primary', type: 'button', onclick: () => edit() }, icon('plus'), 'Add provider'))),
+    sdkNotice,
     h('section', { class: 'provider-routing', 'aria-label': 'How routing works' },
       h('div', { class: 'provider-route-example', 'aria-hidden': 'true' },
         h('code', null, h('span', { class: 'route-prefix' }, 'openrouter'), '/', h('span', { class: 'route-model' }, 'anthropic/claude-3.5-sonnet'))),
@@ -147,5 +160,5 @@ export function mount(root) {
     catch(err) { if (alive) { body.removeAttribute('aria-busy'); body.replaceChildren(emptyState('alert','Could not load providers',err.message,h('button',{class:'btn',onclick:load},'Try again'))); } }
   }
   load();
-  return { update(){},refresh:load,destroy(){alive=false;} };
+  return { update(){},refresh:load,destroy(){alive=false;offSdk();} };
 }

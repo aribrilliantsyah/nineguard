@@ -129,11 +129,6 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: in
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .brand-name { font-size: 15px; font-weight: 700; color: var(--accent-text); letter-spacing: -.01em; }
 .brand-ver { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* SDK line under the brand: 48px = brand padding (8) + logo (30) + gap (10), so it lines up with the name. */
-.brand-sdk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: -10px 8px 12px 48px; font-size: 10.5px; color: var(--muted); }
-.brand-sdk[hidden] { display: none; }
-.brand-sdk-update { padding: 0 6px; border-radius: 4px; line-height: 16px; font-weight: 600; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 18%, transparent); text-decoration: none; }
-.brand-sdk-update:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 
 
 .type-tag { font-size: 9.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; line-height: 15px; }
@@ -909,6 +904,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .side-link .count { font-size: 11px; color: var(--muted); font-weight: 400; }
 .side-link .state { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
 .side-link .state.bad { background: var(--danger); }
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lv-warn); flex: none; }
 .side-link .unpin { display: none; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 5px; background: none; color: var(--muted); cursor: pointer; }
 .side-link .unpin .icon { color: inherit; width: 12px; height: 12px; }
 .side-link:hover .unpin { display: inline-grid; }
@@ -1394,6 +1390,8 @@ table.table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .about-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .about-badges .badge { gap: 5px; }
 .about-badges .icon { width: 12px; height: 12px; }
+.sdk-notice { margin-bottom: 16px; }
+.sdk-notice a { color: inherit; font-weight: 600; }
 .about-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
 .about-list dt { font-weight: 600; color: var(--text); }
 .about-list dd { margin: 2px 0 0; color: var(--text-2); }
@@ -1964,7 +1962,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px;
     border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 10px; cursor: pointer;
   }
-  .bottom-nav .tab .pill { display: grid; place-items: center; width: 46px; height: 28px; border-radius: 14px; transition: background .15s; }
+  .bottom-nav .tab .nav-dot { position: absolute; top: 4px; right: 10px; }
+  .bottom-nav .tab .pill { position: relative; display: grid; place-items: center; width: 46px; height: 28px; border-radius: 14px; transition: background .15s; }
   .bottom-nav .tab .icon { width: 20px; height: 20px; }
   .bottom-nav .tab.on { color: var(--accent-text); font-weight: 700; }
   .bottom-nav .tab.on .pill { background: var(--accent-soft); }
