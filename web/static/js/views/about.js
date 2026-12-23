@@ -1,7 +1,7 @@
 // About: why the app exists, what it runs on, and who built it.
 // Everything shown here lives in the constants below.
 import { h, icon } from '../ui.js';
-import { store } from '../state.js';
+import { store, on, hasSdkUpdate } from '../state.js';
 
 const APP = 'NineGuard';
 const TAGLINE = 'Proxy & Firewall Gateway for OpenAI-Compatible Providers';
@@ -44,6 +44,18 @@ export function mount(root) {
     items.map(([term, text]) => [h('dt', null, term), h('dd', null, text)]).flat());
   const link = (href, ic, text) => h('a', { class: 'btn btn-sm', href, target: '_blank', rel: 'noopener noreferrer', title: text }, icon(ic), text);
 
+  function sdkBadges() {
+    const s = store.sdk;
+    if (!s) return null;
+    return [
+      h('span', { class: 'badge' }, `CLIProxyAPI SDK ${s.current || 'unknown'}`),
+      hasSdkUpdate() ? h('a', {
+        class: 'badge warn', href: s.latest_url || '#', target: '_blank', rel: 'noopener noreferrer',
+        title: s.update === 'major' ? `${s.latest}: new major version, needs code changes` : `${s.latest} available, see release notes`,
+      }, `${s.latest} available`) : null,
+    ];
+  }
+
   function render() {
     const version = [store.version, store.commit].filter(Boolean).join(' · ') || 'development build';
     el.replaceChildren(
@@ -55,7 +67,8 @@ export function mount(root) {
           h('p', null, DESCRIPTION),
           h('div', { class: 'about-badges' },
             h('span', { class: 'badge' }, icon('server'), version),
-            h('span', { class: 'badge' }, icon('lock'), LICENSE)))),
+            h('span', { class: 'badge' }, icon('lock'), LICENSE),
+            sdkBadges()))),
 
       h('div', { class: 'grid grid-2e mt' },
         card('Why it exists', 'The problem this was written for', defs(PROBLEMS)),
@@ -85,5 +98,6 @@ export function mount(root) {
   }
 
   render();
-  return { refresh: render, destroy() {} };
+  const off = on('sdk', render);
+  return { refresh: render, destroy: off };
 }

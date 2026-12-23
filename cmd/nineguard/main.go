@@ -156,6 +156,7 @@ func main() {
 		revProxy.SetPricingResolver(pricingMgr.Resolver())
 	}
 	revProxy.SetProviderEngine(providerEngine)
+	revProxy.SetAudit(syslogMgr.RecordAudit)
 
 	// 4. Handlers
 	h := handler.New(authMgr, modelsMgr, trafficMgr, syslogMgr, keysMgr, providersMgr, revProxy, routerTarget)
@@ -379,6 +380,8 @@ func main() {
 	mux.HandleFunc("GET /api/v1/settings/quota-reset-schedule", h.GetGlobalResetSchedule)
 	mux.HandleFunc("POST /api/v1/settings/quota-reset-schedule", h.SetGlobalResetSchedule)
 	mux.HandleFunc("POST /api/v1/settings/quota-reset-schedule/clear-overrides", h.ClearResetScheduleOverrides)
+	mux.HandleFunc("GET /api/v1/settings/quota-self-resets", h.GetGlobalSelfResets)
+	mux.HandleFunc("POST /api/v1/settings/quota-self-resets", h.SetGlobalSelfResets)
 	mux.HandleFunc("GET /api/v1/upstream-quotas", h.GetUpstreamQuotas)
 	mux.HandleFunc("GET /api/v1/settings/upstream-sync", h.GetUpstreamSyncSettings)
 	mux.HandleFunc("POST /api/v1/settings/upstream-sync", h.SetUpstreamSyncSettings)

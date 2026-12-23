@@ -349,6 +349,11 @@ func (d *DB) migrate() error {
 		return fmt.Errorf("create quota reset tables: %w", err)
 	}
 
+	// Self-Service Resets (ADR 0018): NULL on a key follows the global setting.
+	_, _ = d.Exec("ALTER TABLE quota_resets ADD COLUMN self_service INTEGER NOT NULL DEFAULT 0")
+	_, _ = d.Exec("ALTER TABLE api_keys ADD COLUMN quota_self_resets INTEGER")
+	_, _ = d.Exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('quota_self_resets', '1')")
+
 	// Upstream quotas (ADR 0009)
 	_, _ = d.Exec("ALTER TABLE providers ADD COLUMN quota_type TEXT DEFAULT 'disabled'")
 	_, _ = d.Exec("ALTER TABLE providers ADD COLUMN quota_auth_secret TEXT DEFAULT ''")

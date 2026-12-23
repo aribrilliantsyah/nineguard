@@ -31,6 +31,8 @@ type QuotaResetRequest struct {
 	CreatedAt time.Time  `json:"created_at"`
 	DecidedAt *time.Time `json:"decided_at,omitempty"`
 	DecidedBy string     `json:"decided_by,omitempty"`
+	// SelfService: granted at once from the row's allowance (ADR 0018).
+	SelfService bool `json:"self_service"`
 }
 
 var (
@@ -40,12 +42,13 @@ var (
 )
 
 type resolvedQuotaRow struct {
-	scope     string
-	modelID   string
-	period    string
-	limit     int64
-	usage     int64
-	windowEnd time.Time
+	scope       string
+	modelID     string
+	period      string
+	limit       int64
+	usage       int64
+	windowStart time.Time
+	windowEnd   time.Time
 }
 
 func (m *Manager) cachedKeysByID() map[string]*KeyInfo {
@@ -115,12 +118,14 @@ func (m *Manager) resolveRowUsage(ki *KeyInfo, scope, modelID string, now time.T
 		if err != nil {
 			return resolvedQuotaRow{}, err
 		}
+		start, _ := traffic.CalcQuotaWindow(ki.QuotaPeriod, ki.ResetRule, now)
 		return resolvedQuotaRow{
-			scope:     traffic.ResetScopeKey,
-			period:    ki.QuotaPeriod,
-			limit:     ki.QuotaLimit,
-			usage:     usage,
-			windowEnd: windowEnd.UTC().Truncate(time.Second),
+			windowStart: start,
+			scope:       traffic.ResetScopeKey,
+			period:      ki.QuotaPeriod,
+			limit:       ki.QuotaLimit,
+			usage:       usage,
+			windowEnd:   windowEnd.UTC().Truncate(time.Second),
 		}, nil
 
 	case traffic.ResetScopeModel:
@@ -137,12 +142,13 @@ func (m *Manager) resolveRowUsage(ki *KeyInfo, scope, modelID string, now time.T
 			return resolvedQuotaRow{}, err
 		}
 		return resolvedQuotaRow{
-			scope:     traffic.ResetScopeModel,
-			modelID:   strings.ToLower(mq.ModelID),
-			period:    mq.QuotaPeriod,
-			limit:     mq.QuotaLimit,
-			usage:     usageByModel[strings.ToLower(mq.ModelID)],
-			windowEnd: windowEnd.UTC().Truncate(time.Second),
+			windowStart: start,
+			scope:       traffic.ResetScopeModel,
+			modelID:     strings.ToLower(mq.ModelID),
+			period:      mq.QuotaPeriod,
+			limit:       mq.QuotaLimit,
+			usage:       usageByModel[strings.ToLower(mq.ModelID)],
+			windowEnd:   windowEnd.UTC().Truncate(time.Second),
 		}, nil
 
 	default:
@@ -158,7 +164,7 @@ func scanResetRequest(rows *sql.Rows, nowUTC time.Time) (QuotaResetRequest, erro
 	if err := rows.Scan(
 		&r.ID, &r.KeyID, &r.Scope, &r.ModelID, &r.Period,
 		&windowEndStr, &r.UsageAt, &r.Limit, &r.Note, &r.Status, &r.Reason,
-		&createdAtStr, &decidedAt, &decidedBy,
+		&createdAtStr, &decidedAt, &decidedBy, &r.SelfService,
 	); err != nil {
 		return QuotaResetRequest{}, fmt.Errorf("scan reset request: %w", err)
 	}
@@ -188,7 +194,20 @@ func scanResetRequest(rows *sql.Rows, nowUTC time.Time) (QuotaResetRequest, erro
 	return r, nil
 }
 
-// CreateResetRequest files a pending reset request for an exhausted quota row.
+// latestResetID is the newest quota_resets id of one row, 0 when it was never reset.
+func latestResetID(q rowQuerier, keyID, scope, modelID string) (int64, error) {
+	var id int64
+	err := q.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM quota_resets WHERE api_key_id = ? AND scope = ? AND model_id = ?`,
+		keyID, scope, modelID).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("read latest quota reset: %w", err)
+	}
+	return id, nil
+}
+
+// CreateResetRequest files a reset request for an exhausted quota row. While the row has
+// Self-Service Reset allowance left in its window the request is approved at once with a linked
+// reset (ADR 0018); otherwise it is pending until an admin decides.
 // Any stale pending request for the same key and row is marked expired in the same transaction.
 func (m *Manager) CreateResetRequest(keyID, scope, modelID, note string, now time.Time) (*QuotaResetRequest, error) {
 	cleanNote, err := normalizeNote(note)
@@ -199,6 +218,19 @@ func (m *Manager) CreateResetRequest(keyID, scope, modelID, note string, now tim
 	ki := m.cachedKeyByID(keyID)
 	if ki == nil {
 		return nil, ErrNoQuotaRow
+	}
+	// Read before usage and compared inside the transaction: a reset that lands in between
+	// already cleared this exhaustion, so a second submit must not spend another one.
+	normScope := strings.ToLower(strings.TrimSpace(scope))
+	normModel := ""
+	if normScope == traffic.ResetScopeModel {
+		if mq := ki.ModelQuotaFor(modelID); mq != nil {
+			normModel = strings.ToLower(mq.ModelID)
+		}
+	}
+	seenReset, err := latestResetID(m.db, ki.ID, normScope, normModel)
+	if err != nil {
+		return nil, err
 	}
 	row, err := m.resolveRowUsage(ki, scope, modelID, now)
 	if err != nil {
@@ -217,6 +249,14 @@ func (m *Manager) CreateResetRequest(keyID, scope, modelID, note string, now tim
 		return nil, err
 	}
 	defer tx.Rollback()
+
+	latest, err := latestResetID(tx, ki.ID, row.scope, row.modelID)
+	if err != nil {
+		return nil, err
+	}
+	if latest != seenReset {
+		return nil, ErrNotExhausted
+	}
 
 	if _, err := tx.Exec(
 		`UPDATE quota_reset_requests
@@ -243,23 +283,50 @@ func (m *Manager) CreateResetRequest(keyID, scope, modelID, note string, now tim
 	if err != nil {
 		return nil, fmt.Errorf("last insert id: %w", err)
 	}
+
+	// Inserted as pending first, so the one-pending index still rejects a duplicate.
+	_, allowance, err := selfResetAllowance(tx, ki.ID)
+	if err != nil {
+		return nil, err
+	}
+	var used int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM quota_resets
+		WHERE api_key_id = ? AND scope = ? AND model_id = ? AND self_service = 1 AND reset_at >= ?`,
+		ki.ID, row.scope, row.modelID, timeutil.SQLiteTime(row.windowStart)).Scan(&used); err != nil {
+		return nil, fmt.Errorf("count self-service resets: %w", err)
+	}
+	status, decidedBy := "pending", ""
+	var decidedAt *time.Time
+	if used < allowance {
+		status, decidedBy, decidedAt = "approved", selfResetActor, &nowUTC
+		if _, err := tx.Exec(`UPDATE quota_reset_requests SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ?`,
+			nowStr, selfResetActor, id); err != nil {
+			return nil, fmt.Errorf("approve self-service reset: %w", err)
+		}
+		if _, err := m.resetQuotaTx(tx, ki, row.scope, row.modelID, row.usage, selfResetActor, cleanNote, &id, true, now); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 
 	return &QuotaResetRequest{
-		ID:        id,
-		KeyID:     ki.ID,
-		KeyName:   ki.Name,
-		Scope:     row.scope,
-		ModelID:   row.modelID,
-		Period:    row.period,
-		WindowEnd: row.windowEnd,
-		UsageAt:   row.usage,
-		Limit:     row.limit,
-		Note:      cleanNote,
-		Status:    "pending",
-		CreatedAt: nowUTC,
+		SelfService: status == "approved",
+		DecidedAt:   decidedAt,
+		DecidedBy:   decidedBy,
+		ID:          id,
+		KeyID:       ki.ID,
+		KeyName:     ki.Name,
+		Scope:       row.scope,
+		ModelID:     row.modelID,
+		Period:      row.period,
+		WindowEnd:   row.windowEnd,
+		UsageAt:     row.usage,
+		Limit:       row.limit,
+		Note:        cleanNote,
+		Status:      status,
+		CreatedAt:   nowUTC,
 	}, nil
 }
 
@@ -271,7 +338,8 @@ func (m *Manager) ListResetRequests(status string, now time.Time) ([]QuotaResetR
 	nowStr := timeutil.SQLiteTime(nowUTC)
 
 	query := `SELECT id, api_key_id, scope, model_id, quota_period, window_end, usage_at, quota_limit,
-	                 note, status, reason, created_at, decided_at, decided_by
+	                 note, status, reason, created_at, decided_at, decided_by,
+		        EXISTS (SELECT 1 FROM quota_resets qr WHERE qr.request_id = quota_reset_requests.id AND qr.self_service = 1)
 	          FROM quota_reset_requests`
 	var args []any
 
@@ -388,7 +456,7 @@ func (m *Manager) ApproveResetRequest(id int64, by string, now time.Time) (*Quot
 		return nil, ErrRequestClosed
 	}
 
-	reset, err := m.resetQuotaTx(tx, ki, row.scope, row.modelID, row.usage, by, note, &id, now)
+	reset, err := m.resetQuotaTx(tx, ki, row.scope, row.modelID, row.usage, by, note, &id, false, now)
 	if err != nil {
 		return nil, err
 	}
@@ -449,7 +517,8 @@ func (m *Manager) LatestResetRequests(keyID string, now time.Time) (map[string]Q
 	nowStr := timeutil.SQLiteTime(nowUTC)
 	rows, err := m.db.Query(
 		`SELECT id, api_key_id, scope, model_id, quota_period, window_end, usage_at, quota_limit,
-		        note, status, reason, created_at, decided_at, decided_by
+		        note, status, reason, created_at, decided_at, decided_by,
+		        EXISTS (SELECT 1 FROM quota_resets qr WHERE qr.request_id = quota_reset_requests.id AND qr.self_service = 1)
 		 FROM quota_reset_requests
 		 WHERE api_key_id = ? AND status != 'expired' AND window_end > ?
 		 ORDER BY created_at DESC, id DESC`,

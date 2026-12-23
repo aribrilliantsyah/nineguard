@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   resetLabel, exhaustedItems, capAttentionItems,
   pendingRequestIndex, requestForRow, requestsForKey,
+  resetSource, recentSelfResets,
 } from '../static/js/quotareset.js';
 
 test('resetLabel formats reset_count for current window', () => {
@@ -160,4 +161,30 @@ test('pendingRequestIndex and requestForRow match case-insensitively, ignore exp
   assert.equal(requestsForKey(requests, 'k1'), 2);
   assert.equal(requestsForKey(requests, 'k2'), 1);
   assert.equal(requestsForKey([{ id: 9, key_id: 'k3', scope: 'model', model_id: 'removed/model', status: 'pending', expired: false }], 'k3'), 1);
+});
+
+test('resetLabel counts self-service resets', () => {
+  assert.equal(resetLabel({ reset_count: 2, self_reset_count: 1 }), 'Reset 2\u00d7 this window (1 self-service)');
+  assert.equal(resetLabel({ reset_count: 2, self_reset_count: 0 }), 'Reset 2\u00d7 this window');
+});
+
+test('resetSource names where a reset came from', () => {
+  assert.equal(resetSource({ self_service: true, request_id: 4 }), 'Self-service');
+  assert.equal(resetSource({ self_service: false, request_id: 4 }), 'Request');
+  assert.equal(resetSource({}), 'Admin');
+});
+
+test('recentSelfResets counts self-service decisions of the last 24 hours', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const requests = [
+    { self_service: true, decided_at: '2026-12-03T11:00:00Z' },
+    { self_service: true, decided_at: '2026-12-02T12:00:00Z' },
+    { self_service: true, decided_at: '2026-12-02T11:59:00Z' },
+    { self_service: false, decided_at: '2026-12-03T11:00:00Z' },
+    { self_service: true, decided_at: 'soon' },
+    { self_service: true },
+    null,
+  ];
+  assert.equal(recentSelfResets(requests, now), 2);
+  assert.equal(recentSelfResets(undefined, now), 0);
 });

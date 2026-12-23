@@ -5,7 +5,7 @@ import { h, icon, emptyState, fmtNum, fmtCompact, fmtAgo } from '../ui.js';
 import { setRoute, store, on } from '../state.js';
 import { barTone, formatResetIn } from '../modelquotas.js';
 import { formatTokensCompact } from '../quotahelpers.js';
-import { isAdminUser, exhaustedItems, capAttentionItems, openResetDialog, approveResetRequest, openRejectDialog } from '../quotareset.js';
+import { isAdminUser, exhaustedItems, capAttentionItems, openResetDialog, approveResetRequest, openRejectDialog, recentSelfResets } from '../quotareset.js';
 import { upstreamAlertRows } from './upstream_quotas.js';
 import { formatCost, costTooltip } from '../costhelpers.js';
 
@@ -130,13 +130,15 @@ export function mount(root) {
 
   async function loadQuotaCard() {
     try {
-      const [ov, reqRes] = await Promise.all([
+      const [ov, reqRes, doneRes] = await Promise.all([
         api.get('/quotas'),
         api.get('/quota-reset-requests?status=pending').catch(() => ({ requests: [] })),
+        api.get('/quota-reset-requests?status=approved').catch(() => ({ requests: [] })),
       ]);
       if (!alive) return;
       const items = capAttentionItems(exhaustedItems(ov, reqRes?.requests || []));
-      if (!items.length) { quotaCard.style.display = 'none'; quotaCard.replaceChildren(); return; }
+      const selfResets = recentSelfResets(doneRes?.requests);
+      if (!items.length && !selfResets) { quotaCard.style.display = 'none'; quotaCard.replaceChildren(); return; }
       const admin = isAdminUser();
       quotaCard.style.display = '';
       quotaCard.replaceChildren(
@@ -169,7 +171,10 @@ export function mount(root) {
               h('span', { class: `qpct ${tone}` }, `${item.percent}%`)),
             h('span', { class: 'muted' }, item.resetAt ? formatResetIn(item.resetAt) : 'never'),
             showReset ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openResetDialog(item.key, item.row, loadQuotaCard) }, 'Reset') : null);
-        }))));
+        })),
+          selfResets ? h('p', { class: 'muted', style: { fontSize: '12px', margin: items.length ? '8px 0 0' : '0' } },
+            `${selfResets} self-service reset${selfResets === 1 ? '' : 's'} in the last 24 hours \u00b7 `,
+            h('a', { href: '#/quotas', style: { textDecoration: 'underline' } }, 'View quotas')) : null));
     } catch {
       // Optional card: never let it break the dashboard.
       if (alive) { quotaCard.style.display = 'none'; quotaCard.replaceChildren(); }

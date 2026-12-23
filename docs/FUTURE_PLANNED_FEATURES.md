@@ -89,7 +89,8 @@ Enforce daily, weekly, monthly, or lifetime token budgets per client API key wit
 
 - Admins can reset a Key Quota or individual Model Quota row (or all active rows of a key) inside the running Quota Window via append-only `quota_resets` records acting as a usage floor (`max(window_start, latest_reset_at)`).
 - Key holders can file a **Quota Reset Request** (`quota_reset_requests`) from the portal for exhausted rows; admins approve or reject from the dashboard.
-- Follow-ups (out of scope in ADR-0017): auto-approve rules and bonus/top-up token allowance.
+- **Self-Service Resets** (see ADR-0018): a holder resets an exhausted row without approval, within an allowance per row per Quota Window (global default 1, per-key override).
+- Follow-ups (out of scope): bonus/top-up token allowance.
 - Follow-ups (UI): pending badge on the mobile bottom nav; "Reset all" skipping rows with zero usage.
 
 ---

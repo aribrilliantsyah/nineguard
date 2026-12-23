@@ -3,6 +3,7 @@
 - Date: 2026-12-20
 - Status: Implemented
 - Scope: show the embedded CLIProxyAPI SDK version in the dashboard and tell admins when a newer SDK release exists. Notice only: updating stays manual (bump `go.mod`, rebuild, release).
+- Placement changed: see `2026-12-23-sdk-notice-placement-design.md`.
 
 ## Problem
 

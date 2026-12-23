@@ -34,6 +34,7 @@ type QuotaReset struct {
 	ResetAt     time.Time `json:"reset_at"`
 	ResetBy     string    `json:"reset_by"`
 	RequestID   *int64    `json:"request_id,omitempty"`
+	SelfService bool      `json:"self_service"`
 	Note        string    `json:"note"`
 }
 
@@ -225,7 +226,7 @@ func (m *Manager) ResetQuota(keyID, scope, modelID, by, note string, now time.Ti
 				}
 			}
 		}
-		r, err := m.resetQuotaTx(tx, ki, tgt.scope, tgt.modelID, tgt.usageBefore, by, cleanNote, reqID, now)
+		r, err := m.resetQuotaTx(tx, ki, tgt.scope, tgt.modelID, tgt.usageBefore, by, cleanNote, reqID, false, now)
 		if err != nil {
 			return nil, err
 		}
@@ -238,7 +239,7 @@ func (m *Manager) ResetQuota(keyID, scope, modelID, by, note string, now time.Ti
 }
 
 // resetQuotaTx writes one quota_resets row via tx without reading usage or opening other queries.
-func (m *Manager) resetQuotaTx(tx *sql.Tx, ki *KeyInfo, scope, modelID string, usageBefore int64, by, note string, requestID *int64, now time.Time) (QuotaReset, error) {
+func (m *Manager) resetQuotaTx(tx *sql.Tx, ki *KeyInfo, scope, modelID string, usageBefore int64, by, note string, requestID *int64, selfService bool, now time.Time) (QuotaReset, error) {
 	cleanNote, err := normalizeNote(note)
 	if err != nil {
 		return QuotaReset{}, err
@@ -277,9 +278,9 @@ func (m *Manager) resetQuotaTx(tx *sql.Tx, ki *KeyInfo, scope, modelID string, u
 	}
 
 	res, err := tx.Exec(
-		`INSERT INTO quota_resets (api_key_id, scope, model_id, quota_period, quota_limit, usage_before, reset_at, reset_by, request_id, note)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ki.ID, scope, normModelID, period, limit, usageBefore, timeutil.SQLiteTime(resetAt), by, reqID, cleanNote,
+		`INSERT INTO quota_resets (api_key_id, scope, model_id, quota_period, quota_limit, usage_before, reset_at, reset_by, request_id, note, self_service)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ki.ID, scope, normModelID, period, limit, usageBefore, timeutil.SQLiteTime(resetAt), by, reqID, cleanNote, selfService,
 	)
 	if err != nil {
 		return QuotaReset{}, fmt.Errorf("insert quota reset: %w", err)
@@ -300,6 +301,7 @@ func (m *Manager) resetQuotaTx(tx *sql.Tx, ki *KeyInfo, scope, modelID string, u
 		ResetAt:     resetAt,
 		ResetBy:     by,
 		RequestID:   requestID,
+		SelfService: selfService,
 		Note:        cleanNote,
 	}, nil
 }
@@ -310,7 +312,7 @@ func (m *Manager) ListQuotaResets(keyID string, limit int) ([]QuotaReset, error)
 		limit = defaultResetsLimit
 	}
 	rows, err := m.db.Query(
-		`SELECT id, api_key_id, scope, model_id, quota_period, quota_limit, usage_before, reset_at, reset_by, request_id, note
+		`SELECT id, api_key_id, scope, model_id, quota_period, quota_limit, usage_before, reset_at, reset_by, request_id, note, self_service
 		 FROM quota_resets
 		 WHERE api_key_id = ?
 		 ORDER BY reset_at DESC, id DESC
@@ -327,7 +329,7 @@ func (m *Manager) ListQuotaResets(keyID string, limit int) ([]QuotaReset, error)
 		var r QuotaReset
 		var resetAtStr string
 		var reqID sql.NullInt64
-		if err := rows.Scan(&r.ID, &r.KeyID, &r.Scope, &r.ModelID, &r.Period, &r.Limit, &r.UsageBefore, &resetAtStr, &r.ResetBy, &reqID, &r.Note); err != nil {
+		if err := rows.Scan(&r.ID, &r.KeyID, &r.Scope, &r.ModelID, &r.Period, &r.Limit, &r.UsageBefore, &resetAtStr, &r.ResetBy, &reqID, &r.Note, &r.SelfService); err != nil {
 			return nil, fmt.Errorf("scan quota reset: %w", err)
 		}
 		norm := timeutil.NormalizeSQLiteTime(resetAtStr)

@@ -16,7 +16,10 @@ export const store = {
   authEnabled: true,
   hasRecovery: false,
   recoveryQuestion: '',
+  sdk: null, // /system/sdk status; fetched for admins only
 };
+
+export const hasSdkUpdate = () => !!store.sdk && store.sdk.update !== 'none' && !!store.sdk.latest;
 
 // setUser stores the signed-in identity ({id, username, display_name, role, has_recovery, recovery_question}).
 export function setUser(u) {

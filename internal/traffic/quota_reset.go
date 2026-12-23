@@ -24,13 +24,22 @@ func ResetScopeID(scope, modelID string) string {
 
 // ResetTimes returns all quota reset instants for keyID grouped by ResetScopeID, ascending in UTC.
 func ResetTimes(d *db.DB, keyID string) (map[string][]time.Time, error) {
+	return resetTimes(d, keyID, false)
+}
+
+// SelfResetTimes is ResetTimes for Self-Service Resets only (ADR 0018).
+func SelfResetTimes(d *db.DB, keyID string) (map[string][]time.Time, error) {
+	return resetTimes(d, keyID, true)
+}
+
+func resetTimes(d *db.DB, keyID string, selfOnly bool) (map[string][]time.Time, error) {
 	out := map[string][]time.Time{}
 	if d == nil {
 		return out, nil
 	}
 	rows, err := d.Query(
-		`SELECT scope, model_id, reset_at FROM quota_resets WHERE api_key_id = ? ORDER BY reset_at ASC, id ASC`,
-		keyID,
+		`SELECT scope, model_id, reset_at FROM quota_resets WHERE api_key_id = ? AND (self_service = 1 OR NOT ?) ORDER BY reset_at ASC, id ASC`,
+		keyID, selfOnly,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query quota resets: %w", err)

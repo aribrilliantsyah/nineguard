@@ -14,7 +14,19 @@ export function isAdminUser() {
 
 export function resetLabel(row) {
   const n = row?.reset_count || 0;
-  return n > 0 ? `Reset ${n}\u00d7 this window` : '';
+  if (n <= 0) return '';
+  const own = row?.self_reset_count || 0;
+  return `Reset ${n}\u00d7 this window${own > 0 ? ` (${own} self-service)` : ''}`;
+}
+
+export function resetSource(r) {
+  if (r?.self_service) return 'Self-service';
+  return r?.request_id ? 'Request' : 'Admin';
+}
+
+export function recentSelfResets(requests, now = Date.now()) {
+  // An unparsable or missing decided_at gives NaN, which fails the comparison.
+  return (requests || []).filter((r) => r?.self_service && now - Date.parse(r.decided_at) <= 86400000).length;
 }
 
 export function resetTotalTooltip(row) {
@@ -238,7 +250,7 @@ export function openHistoryDialog(key) {
               const ms = Date.parse(r.reset_at);
               const timeText = Number.isFinite(ms) ? fmtDateTime(ms) : r.reset_at;
               const rowText = r.scope === 'key' ? 'Key quota' : shortModel(r.model_id);
-              const sourceText = r.request_id ? 'Request' : 'Admin';
+              const sourceText = resetSource(r);
               return h('tr', null,
                 h('td', { title: r.reset_at, style: { whiteSpace: 'nowrap' } }, timeText),
                 h('td', { title: r.model_id || 'key' }, r.scope === 'key' ? 'Key quota' : h('code', { style: { fontSize: '12px' } }, rowText)),
