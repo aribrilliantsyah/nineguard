@@ -1,0 +1,57 @@
+# Fork-only: dropped from upstream PRs.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: go vet -tags server ./...
+      - run: go build -tags server ./...
+      - run: go test -tags server ./...
+      - run: node --test web/jstest/*.mjs
+
+  # Merges patch updates of the SDK once the tests pass. Minor updates wait for a person.
+  # `needs: test` is the gate, so this does not depend on branch protection being set up.
+  merge-sdk-patch:
+    needs: test
+    if: >-
+      github.repository == 'DarkTama/nineguard' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      # Pinned by commit: this job can write to the repository.
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # A merge made with GITHUB_TOKEN does not trigger other workflows, so the image build
+      # (tag `edge`) is started explicitly.
+      - if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' &&
+          startsWith(steps.meta.outputs.dependency-names, 'github.com/router-for-me/CLIProxyAPI/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
+          gh workflow run docker.yml --ref main

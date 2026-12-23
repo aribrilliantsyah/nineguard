@@ -1,0 +1,16 @@
+# Fork-only: dropped from upstream PRs.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: daily
+    # Only the embedded CLIProxyAPI SDK. A new major changes the module path (/v8 -> /v9), which
+    # Dependabot does not follow; the SDK notice in the dashboard still shows it.
+    allow:
+      - dependency-name: github.com/router-for-me/CLIProxyAPI/*
+    # Wait 3 days, so a broken release is usually fixed or withdrawn before it reaches us.
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: chore(deps)
