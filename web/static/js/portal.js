@@ -10,6 +10,7 @@ import {
   buildHeaders,
   budgetSummary,
   requestState,
+  resetControlText,
   periodWord,
   activitySentence,
   adaptDailyTokens
@@ -51,7 +52,9 @@ async function fetchJSON(url, key, opts = {}) {
   if (!resp.ok) {
     let msg = `HTTP ${resp.status}`;
     if (data && data.error) msg = typeof data.error === 'string' ? data.error : (data.error.message || msg);
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.code = data?.error?.code;
+    throw err;
   }
   return data;
 }
@@ -286,7 +289,8 @@ function renderResetRequestControl(scope, modelId, row) {
       reason ? `Request declined: ${reason}` : 'Request declined'));
   }
 
-  const openBtn = h('button', { class: 'btn btn-sm', type: 'button' }, 'Request reset');
+  const text = resetControlText(row);
+  const openBtn = h('button', { class: 'btn btn-sm', type: 'button' }, text.open);
   const noteInput = h('input', {
     class: 'input',
     type: 'text',
@@ -295,7 +299,7 @@ function renderResetRequestControl(scope, modelId, row) {
     'aria-label': 'Reset request note',
     style: { flex: '1 1 180px' }
   });
-  const sendBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'submit' }, 'Send request');
+  const sendBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'submit' }, text.submit);
   const cancelBtn = h('button', { class: 'btn btn-sm', type: 'button' }, 'Cancel');
   const errBox = h('p', { class: 'note err', role: 'alert', hidden: true, style: { marginTop: '4px' } });
 
@@ -314,12 +318,12 @@ function renderResetRequestControl(scope, modelId, row) {
       cancelBtn.disabled = true;
       errBox.hidden = true;
       try {
-        await fetchJSON('/v1/quota/reset-requests', activeKey, {
+        const res = await fetchJSON('/v1/quota/reset-requests', activeKey, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ scope, model_id: modelId || '', note })
         });
-        toast('Reset request sent.', 'ok');
+        toast(res?.request?.status === 'approved' ? 'Quota reset.' : 'Reset request sent.', 'ok');
         await loadPortalData();
       } catch (err) {
         if (err.message === 'UNAUTHORIZED') {
@@ -329,6 +333,10 @@ function renderResetRequestControl(scope, modelId, row) {
           render();
           return;
         }
+        if (err.code === 'not_exhausted') { // another tab may already have reset the row
+          await loadPortalData();
+          return;
+        }
         errBox.textContent = err.message || 'Could not send reset request.';
         errBox.hidden = false;
         sendBtn.disabled = false;
@@ -336,6 +344,11 @@ function renderResetRequestControl(scope, modelId, row) {
       }
     }
   }, noteInput, sendBtn, cancelBtn);
+
+  // So a holder does not spend the allowance minutes before the scheduled reset.
+  if (text.self && row.resetAt) {
+    form.append(h('span', { class: 'pt-sub', style: { flexBasis: '100%' } }, `Next scheduled reset: in ${formatResetIn(row.resetAt)}`));
+  }
 
   openBtn.addEventListener('click', () => {
     openBtn.hidden = true;
@@ -348,7 +361,9 @@ function renderResetRequestControl(scope, modelId, row) {
     errBox.hidden = true;
   });
 
-  wrap.append(openBtn, form, errBox);
+  wrap.append(openBtn);
+  if (text.hint) wrap.append(h('div', { class: 'pt-sub', style: { marginTop: '4px' } }, text.hint));
+  wrap.append(form, errBox);
   return wrap;
 }
 

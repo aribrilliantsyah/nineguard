@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"nineguard/internal/models"
 	"nineguard/internal/providers"
 	"nineguard/internal/proxy"
+	"nineguard/internal/syslog"
 	"nineguard/internal/timeutil"
 	"nineguard/internal/traffic"
 )
@@ -38,6 +40,9 @@ func newResetReqEnv(t *testing.T) *resetReqTestEnv {
 	tm := traffic.NewManager(d)
 	p, err := proxy.NewProxy(models.NewManager(d), tm, km, pm, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := km.SetGlobalSelfResets(0); err != nil { // these tests cover the admin flow
 		t.Fatal(err)
 	}
 	return &resetReqTestEnv{p: p, km: km, tm: tm, d: d}
@@ -356,6 +361,96 @@ func TestProxyResetRequestConflictsAndValidation(t *testing.T) {
 			cw := e.do(t, http.MethodPost, "/v1/quota/reset-requests", k.RawKey, tc.body)
 			if cw.Code != http.StatusBadRequest {
 				t.Fatalf("%s: want 400, got %d: %s", tc.name, cw.Code, cw.Body.String())
+			}
+		})
+	}
+}
+
+func TestProxySelfServiceReset(t *testing.T) {
+	for _, mode := range []string{"key", "model"} {
+		t.Run(mode, func(t *testing.T) {
+			e := newResetReqEnv(t)
+			if err := e.km.SetGlobalSelfResets(1); err != nil {
+				t.Fatal(err)
+			}
+			var audits []syslog.AuditEntry
+			e.p.SetAudit(func(a syslog.AuditEntry) { audits = append(audits, a) })
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":"x","usage":{"total_tokens":3}}`))
+			}))
+			t.Cleanup(up.Close)
+			if _, err := providers.NewManager(e.d).CreateProvider("Mock", up.URL, "", "mock", true, true); err != nil {
+				t.Fatal(err)
+			}
+			opts := keys.CreateKeyOptions{QuotaMode: mode, QuotaLimit: 1000, QuotaPeriod: "weekly"}
+			body, details := `{"scope":"key"}`, "key"
+			if mode == "model" {
+				opts = keys.CreateKeyOptions{QuotaMode: mode, ModelQuotas: []keys.ModelQuota{{ModelID: "mock/a", QuotaLimit: 1000, QuotaPeriod: "weekly"}}}
+				body, details = `{"scope":"model","model_id":"mock/a"}`, "model mock/a"
+			}
+			k, err := e.km.CreateKeyWithOptions("self", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			left := func() (limit, left int) {
+				t.Helper()
+				type row struct {
+					Limit int `json:"self_resets_limit"`
+					Left  int `json:"self_resets_left"`
+				}
+				var q struct {
+					KeyQuota    *row  `json:"key_quota"`
+					ModelQuotas []row `json:"model_quotas"`
+				}
+				w := e.do(t, http.MethodGet, "/v1/quota", k.RawKey, "")
+				if err := json.Unmarshal(w.Body.Bytes(), &q); err != nil {
+					t.Fatalf("%v: %s", err, w.Body.String())
+				}
+				if q.KeyQuota != nil {
+					return q.KeyQuota.Limit, q.KeyQuota.Left
+				}
+				return q.ModelQuotas[0].Limit, q.ModelQuotas[0].Left
+			}
+			chat := func() int {
+				return e.do(t, http.MethodPost, "/v1/chat/completions", k.RawKey, `{"model":"mock/a","messages":[{"role":"user","content":"hi"}]}`).Code
+			}
+			submit := func(wantStatus string) {
+				t.Helper()
+				w := e.do(t, http.MethodPost, "/v1/quota/reset-requests", k.RawKey, body)
+				if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"status":"`+wantStatus+`"`) {
+					t.Fatalf("submit = %d %s, want 201 %s", w.Code, w.Body.String(), wantStatus)
+				}
+			}
+
+			e.recordTokens(t, k, "mock/a", 1000)
+			if limit, n := left(); limit != 1 || n != 1 {
+				t.Fatalf("before: limit %d left %d", limit, n)
+			}
+			if code := chat(); code != http.StatusTooManyRequests {
+				t.Fatalf("exhausted chat = %d, want 429", code)
+			}
+			submit("approved")
+			if code := chat(); code != http.StatusOK {
+				t.Fatalf("chat after the self-service reset = %d, want 200", code)
+			}
+			if limit, n := left(); limit != 1 || n != 0 {
+				t.Fatalf("after: limit %d left %d", limit, n)
+			}
+			// Exhaust again, after the reset instant.
+			if _, err := e.d.Exec(`INSERT INTO traffic_logs (timestamp, api_key_id, model, model_id, status_code, total_tokens)
+				VALUES (?, ?, 'mock/a', 'mock/a', 200, 1000)`, timeutil.SQLiteTime(time.Now().UTC().Add(2*time.Second)), k.ID); err != nil {
+				t.Fatal(err)
+			}
+			submit("pending")
+
+			if len(audits) != 1 {
+				t.Fatalf("audits = %+v, want exactly one", audits)
+			}
+			a := audits[0]
+			if a.Action != "key.quota.reset_self" || a.ActorUsername != "portal" || a.TargetResource != "key:"+k.ID ||
+				a.Status != "success" || a.Details != details || a.ClientIP == "" || strings.Contains(fmt.Sprintf("%+v", a), k.RawKey) {
+				t.Fatalf("audit = %+v", a)
 			}
 		})
 	}

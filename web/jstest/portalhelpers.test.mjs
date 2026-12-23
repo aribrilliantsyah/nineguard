@@ -11,7 +11,8 @@ import {
   budgetSummary,
   requestState,
   activitySentence,
-  adaptDailyTokens
+  adaptDailyTokens,
+  resetControlText
 } from '../static/js/portalhelpers.js';
 
 test('isValidKeyFormat validates key structure', () => {
@@ -230,4 +231,23 @@ test('adaptDailyTokens transforms usage data into volumeChart structure', () => 
   assert.equal(resFew.series.length, 2);
   assert.equal(resFew.series[0].label, 'm2');
   assert.equal(resFew.series[1].label, 'm1');
+});
+
+test('budgetSummary carries the self-service allowance in both modes, 0 when missing', () => {
+  const key = budgetSummary({ key_quota: { limit: 10, used: 10, self_resets_limit: 3, self_resets_left: 2 } });
+  assert.deepEqual([key.selfLimit, key.selfLeft], [3, 2]);
+  const model = budgetSummary({ model_quotas: [{ model_id: 'a', limit: 10, used: 10, self_resets_limit: 1, self_resets_left: 1 }] });
+  assert.deepEqual([model.rows[0].selfLimit, model.rows[0].selfLeft], [1, 1]);
+  const old = budgetSummary({ key_quota: { limit: 10, used: 10 } });
+  assert.deepEqual([old.selfLimit, old.selfLeft], [0, 0]);
+});
+
+test('resetControlText: self-service while allowance is left, admin approval after', () => {
+  assert.deepEqual(resetControlText({ selfLimit: 1, selfLeft: 1, period: 'weekly' }),
+    { self: true, open: 'Reset now', submit: 'Reset now', hint: '1 of 1 self-service resets left this window' });
+  assert.equal(resetControlText({ selfLimit: 3, selfLeft: 2, period: 'total' }).hint, '2 of 3 self-service resets left for this key');
+  assert.deepEqual(resetControlText({ selfLimit: 1, selfLeft: 0, period: 'weekly' }),
+    { self: false, open: 'Request reset', submit: 'Send request', hint: 'No self-service resets left. An admin has to approve.' });
+  assert.deepEqual(resetControlText({ selfLimit: 0, selfLeft: 0 }),
+    { self: false, open: 'Request reset', submit: 'Send request', hint: '' });
 });

@@ -95,6 +95,8 @@ export function budgetSummary(quota) {
       inactive: Boolean(m.inactive),
       reset_count: m.reset_count || 0,
       request: m.request || null,
+      selfLimit: m.self_resets_limit || 0,
+      selfLeft: m.self_resets_left || 0,
     };
   };
   const rows = all.filter((m) => !m.inactive).map(toRow);
@@ -127,6 +129,8 @@ export function budgetSummary(quota) {
       tone: budgetTone(pct),
       reset_count: kq.reset_count || 0,
       request: kq.request || null,
+      selfLimit: kq.self_resets_limit || 0,
+      selfLeft: kq.self_resets_left || 0,
     };
   }
   return { kind: 'unlimited', inactive: [] };
@@ -142,6 +146,20 @@ export function requestState(row) {
   if (status === 'pending') return 'pending';
   if (status === 'rejected') return 'rejected';
   return 'can_request';
+}
+
+// What the reset control says for an exhausted row (ADR 0018).
+export function resetControlText(row) {
+  const limit = row?.selfLimit || 0;
+  const left = row?.selfLeft || 0;
+  const span = row?.period === 'total' ? 'for this key' : 'this window';
+  if (limit > 0 && left > 0) {
+    return { self: true, open: 'Reset now', submit: 'Reset now', hint: `${left} of ${limit} self-service resets left ${span}` };
+  }
+  return {
+    self: false, open: 'Request reset', submit: 'Send request',
+    hint: limit > 0 ? 'No self-service resets left. An admin has to approve.' : '',
+  };
 }
 
 // "daily" -> "daily", "total" -> "lifetime"; used in "of your 1M daily budget".

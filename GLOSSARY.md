@@ -179,13 +179,19 @@ The span between two consecutive resets of a Quota Period, within which usage is
 The single Quota Window that follows a change of an API Key's Effective Reset Schedule. It keeps the start of the window that was running, so usage already counted is kept, and ends at the first reset of the new schedule. It can be shorter or longer than a normal window. Changing a schedule never recounts or clears usage.
 
 **Quota Reset**
-A dashboard action that restarts counting for one Key Quota or Model Quota from the reset instant until the end of the running Quota Window. The next reset date does not move, and traffic and reports are unchanged. Every Quota Reset is recorded, whether done directly or by approving a Quota Reset Request.
+An action that restarts counting for one Key Quota or Model Quota from the reset instant until the end of the running Quota Window. The next reset date does not move, and traffic and reports are unchanged. Every Quota Reset is recorded, whether an admin does it directly or by approving a Quota Reset Request, or it is a Self-Service Reset.
 
 **Reset Count**
 How many Quota Resets a quota row received in the current Quota Window, with an all-time total alongside.
 
 **Quota Reset Request**
-A key holder's request, filed from the portal for an exhausted quota row, asking for a Quota Reset. At most one is pending per key and row; a dashboard user approves or rejects it, and it expires when its Quota Window ends.
+A key holder's request, filed from the portal for an exhausted quota row, asking for a Quota Reset. While the row has Self-Service Reset Allowance left it is granted at once; otherwise it is pending until a dashboard admin approves or rejects it, and it expires when its Quota Window ends. At most one is pending per key and row.
+
+**Self-Service Reset**
+A Quota Reset granted at once when a key holder files a Quota Reset Request within the allowance, without an admin. Nothing resets unless the holder asks.
+
+**Self-Service Reset Allowance**
+How many Self-Service Resets one quota row may get per Quota Window (default 1, 0 turns them off). Set globally and optionally per API Key. Admin resets and approved requests do not use it up.
 
 **Soft Post-Facto Enforcement**
 The mechanism where pre-flight checks block requests only when accumulated tokens already meet or exceed the quota. An admitted request is never truncated mid-flight; final token count is tallied on completion.

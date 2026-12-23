@@ -108,7 +108,7 @@ NineGuard bertindak sebagai gateway tunggal antara AI Coding Agents dan Upstream
 | **Key Quotas & Rate Limiting** | Batasi anggaran token per API key (harian, mingguan, bulanan, lifetime) dengan soft post-facto gating, respons standar HTTP 429, header `Retry-After` (kecuali kuota lifetime yang tidak pernah reset), dan notifikasi waktu reset sesuai timezone jadwal key. Atur kapan kuota reset (timezone, jam, hari dalam minggu, tanggal) secara global atau per key; mengubahnya tidak menghapus pemakaian yang sudah terhitung. |
 | **Model Quotas (Per Model)** | Alternatif Key Quota: tiap API key bisa punya batas token terpisah untuk model tertentu (misalnya `openai/gpt-4o` 50k/hari, `anthropic/claude-sonnet` 1M/bulan). Satu key memakai salah satu mode (Key Quota atau Per Model), tidak keduanya, dan pengaturan mode yang tidak aktif tetap tersimpan. Model tanpa batas tetap berjalan. Saat batas tercapai, respons HTTP 429 `model_quota_exceeded` hanya untuk model tersebut. |
 | **Halaman Quotas & Peringatan** | Halaman **Quotas** menampilkan pemakaian semua key dan model (difilter berdasarkan mode/status), kartu "Quotas needing attention" di Dashboard, dan kolom Quota di tabel keys. Ambang peringatan diatur lewat `quota_warn_percent` (default 80%). |
-| **Manual Quota Reset & Permintaan Reset** | Admin dapat mereset baris Key Quota atau Model Quota di tengah jendela berjalan lengkap dengan riwayat reset dan **Reset Count** per jendela tanpa mengubah log traffic atau jadwal. Pemegang key dapat mengajukan permintaan reset kuota yang sudah habis langsung dari `/portal` untuk disetujui atau ditolak admin. |
+| **Manual Quota Reset & Permintaan Reset** | Admin dapat mereset baris Key Quota atau Model Quota di tengah jendela berjalan lengkap dengan riwayat reset dan **Reset Count** per jendela tanpa mengubah log traffic atau jadwal. Pemegang key dapat mereset sendiri kuota yang sudah habis dari `/portal` (**Self-Service Reset**, bawaan 1 per kuota per jendela, bisa diatur global atau per key); selebihnya permintaan menunggu persetujuan admin. Key yang sudah ada mendapat nilai bawaan 1 setelah upgrade; isi 0 agar setiap reset tetap butuh persetujuan. |
 | **Token Burn Velocity & Presets** | Pantau laju konsumsi historis (24 jam, rata-rata 7 hari, 30 hari) per key untuk membantu penentuan batas kuota dengan tombol preset instan (1.5x / 2x rata-rata) yang mengikuti periode reset yang dipilih (daily, weekly, atau monthly). Tersedia untuk Key Quota dan tiap baris Model Quota. |
 | **Plugin Pipeline & Token Savers** | Hemat token dan modifikasi request otomatis via built-in plugins (Headroom, Ponytail, Caveman) atau layanan HTTP eksternal dengan urutan pipeline global dan hierarki override (Global $\rightarrow$ Model Group $\rightarrow$ API Key). |
 | **Secret Leak Guardrail (SecretGuard)** | Cegah kebocoran API token (`sk-`, `ghp-`, `AKIA`), private key, dan environment credential ke LLM upstream dengan inspeksi regex (pilihan mode Block HTTP 403, Redact in-flight, atau Audit mode). |
@@ -477,6 +477,7 @@ curl -b cookies.txt -X PUT http://localhost:8080/api/v1/model-groups/ID_GRUP \
 ### OpenAI-Compatible Proxy (Memerlukan NineGuard API Key)
 * `GET /v1/models` — Daftar agregat seluruh model dari semua provider aktif.
 * `GET /v1/quota` — Mengambil ringkasan dua-tingkat kuota token key pemanggil dan kapasitas shared pool upstream.
+* `POST /v1/quota/reset-requests` — Pemegang key mereset kuota yang habis, atau meminta admin jika jatahnya sudah terpakai.
 * `GET /v1/usage?range=7d|30d|all` — Mengambil ringkasan penggunaan token, estimasi biaya, sesi inferensi, dan distribusi model per key.
 * `POST /v1/chat/completions` — Chat completions (mendukung SSE streaming & tracking token, serta intersepsi `/quota`, `/limits`, `/usage` instan 0 token).
 * `POST /v1/*` — Proxy transparan untuk endpoint OpenAI standar lainnya.
@@ -511,6 +512,7 @@ curl -b cookies.txt -X PUT http://localhost:8080/api/v1/model-groups/ID_GRUP \
 * `GET /api/v1/keys/{id}/velocity` — Mengambil metrik laju konsumsi token historis per key (24 jam, rata-rata 7 hari, 30 hari).
 * `GET /api/v1/keys/{id}/model-velocity?model=<id>` — Metrik laju konsumsi yang sama untuk satu model pada key tersebut (perkiraan).
 * `GET /api/v1/keys/{id}/usage?range=7d|30d|all&tz=...` — Ringkasan penggunaan lengkap per key dengan kalender heatmap dan breakdown model.
+* `GET` / `POST /api/v1/settings/quota-self-resets` — Membaca atau mengubah (admin) jatah Self-Service Reset global.
 * `GET /api/v1/quotas` — Ringkasan pemakaian Key Quota dan Model Quota semua key beserta statusnya (`ok`, `near`, `exhausted`, `unlimited`).
 * `GET /api/v1/models` — Daftar model terdaftar dan status firewall.
 * `POST /api/v1/models/toggle` — Mengubah status aktif/blokir model.

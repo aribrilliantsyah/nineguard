@@ -1,6 +1,6 @@
 # 0017. Manual Quota Reset: a stored reset floor inside the running window
 
-- Status: Accepted
+- Status: Accepted; Decisions 5 and 8 amended by [0018](0018-self-service-quota-resets.md)
 - Date: 2026-12-02
 - Amends: [0005](0005-token-quotas-utc-windows.md) (stateless windows), [0010](0010-quota-reset-schedule.md) (one schedule per key)
 

@@ -22,6 +22,7 @@ import (
 	"nineguard/internal/plugins/builtin"
 	"nineguard/internal/pricing"
 	"nineguard/internal/providers"
+	"nineguard/internal/syslog"
 	"nineguard/internal/traffic"
 	"nineguard/internal/upstream"
 )
@@ -43,6 +44,7 @@ type Proxy struct {
 	pricingResolver *pricing.Resolver
 	pricingManager  *pricing.Manager
 	providerEngine interface { RoundTrip(context.Context, string, string, *http.Request) (*http.Response, error) }
+	audit func(syslog.AuditEntry)
 }
 
 func (p *Proxy) SetProviderEngine(engine interface { RoundTrip(context.Context, string, string, *http.Request) (*http.Response, error) }) { p.providerEngine = engine }
@@ -56,6 +58,9 @@ func (p *Proxy) SetPricing(pm *pricing.Manager) {
 		p.pricingResolver = pm.Resolver()
 	}
 }
+
+// SetAudit sets where Self-Service Resets are audited (ADR 0018).
+func (p *Proxy) SetAudit(fn func(syslog.AuditEntry)) { p.audit = fn }
 
 func (p *Proxy) SetInstanceID(id string) {
 	p.instanceID = id
@@ -282,7 +287,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 2.1b Handle POST /v1/quota/reset-requests: Key holder requests a reset for an exhausted row
 	if r.Method == http.MethodPost && (r.URL.Path == "/v1/quota/reset-requests" || r.URL.Path == "/quota/reset-requests") {
-		p.handleCreateResetRequest(w, r, keyInfo)
+		p.handleCreateResetRequest(w, r, keyInfo, clientIP)
 		return
 	}
 
@@ -1051,8 +1056,10 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 			resetTimes, _ = p.traffic.ResetTimes(keyInfo.ID)
 		}
 		var latestReqs map[string]keys.QuotaResetRequest
+		var selfUsage keys.SelfResetUsage
 		if p.keys != nil {
 			latestReqs, _ = p.keys.LatestResetRequests(keyInfo.ID, now)
+			selfUsage, _ = p.keys.SelfResetUsage(keyInfo.ID)
 		}
 
 		if !keyInfo.EnforcesModelQuotas() {
@@ -1084,6 +1091,9 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 						ResetCount: resetCount,
 						ResetTotal: resetTotal,
 						Request:    pubReq,
+
+						SelfResetsLimit: selfUsage.Limit,
+						SelfResetsLeft:  selfUsage.Left(traffic.ResetScopeKey, start),
 					}
 				}
 			}
@@ -1125,6 +1135,9 @@ func (p *Proxy) buildUnifiedQuotaResponse(ctx context.Context, keyInfo *keys.Key
 							Request:        pubReq,
 							Inactive:       reason != "",
 							InactiveReason: reason,
+
+							SelfResetsLimit: selfUsage.Limit,
+							SelfResetsLeft:  selfUsage.Left(scopeID, start),
 						})
 					}
 				}
@@ -1302,7 +1315,7 @@ func toPublicResetRequest(r keys.QuotaResetRequest) *upstream.ResetRequestPublic
 	}
 }
 
-func (p *Proxy) handleCreateResetRequest(w http.ResponseWriter, r *http.Request, keyInfo *keys.KeyInfo) {
+func (p *Proxy) handleCreateResetRequest(w http.ResponseWriter, r *http.Request, keyInfo *keys.KeyInfo, clientIP string) {
 	if p.keys == nil || keyInfo == nil {
 		writeProxyError(w, r, http.StatusInternalServerError, "api_error", "internal_error", "Keys manager not available", "")
 		return
@@ -1339,6 +1352,17 @@ func (p *Proxy) handleCreateResetRequest(w http.ResponseWriter, r *http.Request,
 			writeProxyError(w, r, http.StatusInternalServerError, "api_error", "internal_error", "Failed to create reset request", "")
 		}
 		return
+	}
+
+	if req.SelfService && p.audit != nil {
+		p.audit(syslog.AuditEntry{
+			ActorUsername:  "portal",
+			Action:         "key.quota.reset_self",
+			TargetResource: "key:" + keyInfo.ID,
+			ClientIP:       clientIP,
+			Status:         "success",
+			Details:        strings.TrimSpace(req.Scope + " " + req.ModelID),
+		})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
