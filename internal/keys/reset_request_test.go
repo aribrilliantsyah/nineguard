@@ -25,6 +25,9 @@ func setupModelQuotaKey(t *testing.T, d *db.DB, name string, limit int64, period
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := mgr.SetGlobalSelfResets(0); err != nil { // these tests cover the admin flow
+		t.Fatal(err)
+	}
 	return mgr, ki
 }
 
@@ -74,6 +77,9 @@ func TestCreateRequestDuplicatePending(t *testing.T) {
 	defer d.Close()
 
 	mgr := keys.NewManager(d, "")
+	if err := mgr.SetGlobalSelfResets(0); err != nil {
+		t.Fatal(err)
+	}
 	ki, err := mgr.CreateKeyWithOptions("bot", keys.CreateKeyOptions{
 		QuotaMode:   "key",
 		QuotaLimit:  500,
@@ -409,6 +415,9 @@ func TestPendingRequestCountExcludesExpired(t *testing.T) {
 	defer d.Close()
 
 	mgr := keys.NewManager(d, "")
+	if err := mgr.SetGlobalSelfResets(0); err != nil {
+		t.Fatal(err)
+	}
 	kDaily, err := mgr.CreateKeyWithOptions("daily-key", keys.CreateKeyOptions{
 		QuotaMode:   "key",
 		QuotaLimit:  100,

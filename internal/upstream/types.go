@@ -92,6 +92,9 @@ type ClientKeyBudget struct {
 	ResetCount int                 `json:"reset_count"`
 	ResetTotal int                 `json:"reset_total"`
 	Request    *ResetRequestPublic `json:"request,omitempty"`
+	// Self-Service Reset Allowance of this row and what is left of it in this window (ADR 0018).
+	SelfResetsLimit int `json:"self_resets_limit"`
+	SelfResetsLeft  int `json:"self_resets_left"`
 }
 
 // ModelQuotaSummary represents the calling key's per-model token budget in model mode.
@@ -109,6 +112,8 @@ type ModelQuotaSummary struct {
 	Request        *ResetRequestPublic `json:"request,omitempty"`
 	Inactive       bool                `json:"inactive,omitempty"`
 	InactiveReason string              `json:"inactive_reason,omitempty"`
+	SelfResetsLimit int `json:"self_resets_limit"`
+	SelfResetsLeft  int `json:"self_resets_left"`
 }
 
 // UnifiedQuotaResponse is the response payload for GET /v1/quota and the chat command.

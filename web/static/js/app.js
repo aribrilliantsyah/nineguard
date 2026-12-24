@@ -1,7 +1,7 @@
 // App shell: router, grouped sidebar, command palette (Ctrl+K), topbar.
 import { api, redirectToLogin } from './api.js';
 import { h, icon, menu, emptyState, toast } from './ui.js';
-import { store, on, save, load, getRoute, setRoute, setUser } from './state.js';
+import { store, on, emit, save, load, getRoute, setRoute, setUser, hasSdkUpdate } from './state.js';
 import { openPalette } from './palette.js';
 import * as dashboard from './views/dashboard.js';
 import * as providers from './views/providers.js';
@@ -114,11 +114,14 @@ function renderRoute() {
 }
 
 // ── Sidebar ──
+const sdkDot = () => h('span', { class: 'nav-dot', role: 'img', title: 'SDK update available', 'aria-label': 'SDK update available' });
+
+// badge: a count, or 'dot'.
 function sideLink(to, label, ic, active, badge = 0) {
   return h('a', { class: `side-link${active ? ' active' : ''}`, href: to, title: label },
     icon(ic),
     h('span', { class: 'name' }, label),
-    badge > 0 ? h('span', { class: 'badge warn side-badge' }, String(badge)) : null);
+    badge === 'dot' ? sdkDot() : badge > 0 ? h('span', { class: 'badge warn side-badge' }, String(badge)) : null);
 }
 
 function sideGroup(id, title, links) {
@@ -140,7 +143,7 @@ function sideGroup(id, title, links) {
 
 function renderSidebar(r = getRoute()) {
   $('side-nav').replaceChildren(...NAV.filter(visible).map((g) => {
-    const links = g.links.filter(visible).map((l) => sideLink(`#/${l.view}`, l.label, l.icon, r.view === l.view, l.view === 'quotas' ? pendingResets : 0));
+    const links = g.links.filter(visible).map((l) => sideLink(`#/${l.view}`, l.label, l.icon, r.view === l.view, l.view === 'quotas' ? pendingResets : l.view === 'providers' && hasSdkUpdate() ? 'dot' : 0));
     return links.length ? sideGroup(g.id, g.title || '', links) : null;
   }).filter(Boolean));
 }
@@ -150,11 +153,11 @@ const tabViews = new Set(TABS.map((t) => t.view));
 
 function renderBottomNav(r = getRoute()) {
   const moreActive = !tabViews.has(r.view);
-  const tab = (active, label, ic, attrs) => h(attrs.href ? 'a' : 'button', {
+  const tab = (active, label, ic, attrs, dot) => h(attrs.href ? 'a' : 'button', {
     class: `tab${active ? ' on' : ''}`, ...(active ? { 'aria-current': 'page' } : {}), ...attrs,
-  }, h('span', { class: 'pill' }, icon(ic)), label);
+  }, h('span', { class: 'pill' }, icon(ic), dot ? sdkDot() : null), label);
   $('bottom-nav').replaceChildren(
-    ...TABS.filter((t) => pages().some((p) => p.view === t.view)).map((t) => tab(r.view === t.view, t.label, t.icon, { href: `#/${t.view}` })),
+    ...TABS.filter((t) => pages().some((p) => p.view === t.view)).map((t) => tab(r.view === t.view, t.label, t.icon, { href: `#/${t.view}` }, t.view === 'providers' && hasSdkUpdate())),
     tab(moreActive, 'More', 'more', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => openMore() }),
   );
 }
@@ -293,20 +296,12 @@ async function start() {
 
   if (store.role === 'admin') {
     api.get('/system/sdk').then((s) => {
-      const el = $('brand-sdk');
-      el.title = `CLIProxyAPI SDK ${s.current || 'unknown'}`;
-      el.replaceChildren(h('span', null, `SDK ${s.current || 'unknown'}`));
-      if (s.update !== 'none' && s.latest) {
-        const major = s.update === 'major';
-        el.append(h('a', {
-          class: 'brand-sdk-update', href: s.latest_url || '#', target: '_blank', rel: 'noopener noreferrer',
-          title: major ? `${s.latest}: new major version, needs code changes` : `${s.latest} available, see release notes`,
-        }, `${s.latest} available`));
-      }
-      el.hidden = false;
-    }).catch(() => {});
+      store.sdk = s;
+      emit('sdk');
+    }, () => {});
   }
 
+  on('sdk', () => { renderSidebar(); renderBottomNav(); });
   on('user', () => { renderAvatar(); renderSidebar(); renderBottomNav(); });
   on('refresh-pending-resets', () => refreshPendingResets(true));
   on('route', renderRoute);

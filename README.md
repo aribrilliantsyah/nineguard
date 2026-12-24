@@ -112,7 +112,7 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **OAuth Provider Accounts** | Connect Claude and OpenAI/Codex accounts in Providers using an embedded CLIProxyAPI SDK engine. Tokens are encrypted locally and refreshed automatically; administrators can reconnect, disable, or disconnect individual accounts. Custom HTTP upstreams remain supported. See [Provider Guide](docs/PROVIDERS.md). |
 | **Provider Identity Icons** | Choose bundled provider/router icons, automatic identity, or an HTTP(S) image URL. The Providers page groups connection details and account lifecycle actions in a mobile-friendly layout. |
 | **Direct SDK Limit Telemetry** | Claude/Codex OAuth providers automatically expose observed account limit percentages and reset times, without a 9router tracker. Quotas, `/quota`, and the portal distinguish waiting, stale, and incomplete snapshots. Refresh reads the SDK snapshot without sending a prompt. |
-| **SDK Update Notice** | Shows the embedded CLIProxyAPI SDK version under the sidebar brand for admins and shows a badge when a newer GitHub release is available (opt-out via `NINEGUARD_SDK_UPDATE_CHECK=off`). |
+| **SDK Update Notice** | Shows admins the embedded CLIProxyAPI SDK version on the About page; when a newer GitHub release is available, adds a notice on Providers and a dot on the Providers nav link (opt-out via `NINEGUARD_SDK_UPDATE_CHECK=off`). |
 | **Dual-Header & Anthropic Messages** | Native Anthropic `/v1/messages` protocol support alongside OpenAI `/v1/chat/completions`. Single unified `sk-ng-...` API key works across both `Authorization: Bearer` and Anthropic `x-api-key` headers with zero translation loss for extended thinking and prompt caching. |
 | **Client Key Management** | Issue, rotate, and revoke scoped NineGuard API keys (`sk-ng-...`) to track consumption per agent. |
 | **Per-Key Model Access Control** | Enforce model permissions per API key (global wildcard `*`, dynamic Model Groups, or manual whitelist). |
@@ -121,7 +121,7 @@ NineGuard acts as a unified gateway between AI Coding Agents and Upstream Provid
 | **Key Quotas & Rate Limiting** | Impose token budgets per API key (daily, weekly, monthly, lifetime) with soft post-facto gating, standard HTTP 429 responses, `Retry-After` headers (except lifetime quotas which never reset), and reset countdowns. Choose when quotas reset (timezone, time of day, weekday, day of month) globally or per key; changing it keeps current usage. |
 | **Model Quotas (Per Model)** | Alternative to Key Quota: keys can have individual token ceilings for specific models (e.g. `openai/gpt-4o` 50k/day, `anthropic/claude-sonnet` 1M/month). A key uses one mode at a time without losing settings of the inactive mode. When depleted, HTTP 429 `model_quota_exceeded` blocks only that specific model. |
 | **Quotas View & Alerts** | Dedicated **Quotas** view displaying usage across all keys and models (filterable by mode/status), "Quotas needing attention" card on the Dashboard, and inline quota status in the keys table. Alert threshold configured via `quota_warn_percent` (default 80%). |
-| **Manual Quota Reset & Requests** | Admins can reset any Key Quota or Model Quota row mid-window with full reset history and per-window **Reset Count** without altering traffic logs or schedules. Key holders can request a reset for exhausted quotas directly from `/portal` for admin approval or rejection. |
+| **Manual Quota Reset & Requests** | Admins can reset any Key Quota or Model Quota row mid-window with full reset history and per-window **Reset Count** without altering traffic logs or schedules. Key holders reset exhausted quotas themselves from `/portal` (**Self-Service Resets**, default 1 per quota per window, global or per key); beyond that, the request waits for an admin. Existing keys get the default of 1 on upgrade; set it to 0 to require approval for every reset. |
 | **Token Burn Velocity & Presets** | Monitor historical consumption velocity (24 hours, 7-day average, 30 days) per key to guide quota sizing with 1-click preset buttons (1.5x / 2x average) matching the selected reset period (daily, weekly, monthly). |
 | **Plugin Pipeline & Token Savers** | Trim tokens and modify requests automatically via built-in plugins (Headroom, Billion Context, Ponytail, Caveman) or external HTTP webhooks with global pipeline ordering and hierarchical overrides (Global $\rightarrow$ Model Group $\rightarrow$ API Key). |
 | **Secret Leak Guardrail (SecretGuard)** | Prevent leakage of API tokens (`sk-`, `ghp-`, `AKIA`), private keys, and environment secrets into upstream LLM prompts with regex inspection (Block HTTP 403, Redact in-flight, or Audit mode). |
@@ -524,6 +524,7 @@ curl -b cookies.txt -X PUT http://localhost:8080/api/v1/model-groups/GROUP_ID \
 ### Client Proxy API (Requires NineGuard API Key: `Authorization: Bearer` or `x-api-key`)
 * `GET /v1/models` — Aggregated list of permitted models across active providers.
 * `GET /v1/quota` — Two-tier summary of key token allowance and upstream shared capacity.
+* `POST /v1/quota/reset-requests` — Key holder resets an exhausted quota, or asks an admin once the allowance is used up.
 * `GET /v1/usage?range=7d|30d|all` — Key token, session, cost, and model usage summary.
 * `POST /v1/chat/completions` — Chat completions (SSE streaming, token telemetry, and instant 0-token `/quota` and `/usage` interception).
 * `POST /v1/messages` — Native Anthropic Messages API, forwarded without translation (SSE streaming, extended thinking, prompt caching, tool-name decloaking, Anthropic error envelope, and `/quota` / `/usage` interception). Recommended for Claude models.
@@ -557,6 +558,7 @@ curl -b cookies.txt -X PUT http://localhost:8080/api/v1/model-groups/GROUP_ID \
 * `GET /api/v1/keys/{id}/velocity` — Historical token consumption velocity (24h, 7d avg, 30d).
 * `GET /api/v1/keys/{id}/model-velocity?model=<id>` — Historical velocity for specific model under key.
 * `GET /api/v1/keys/{id}/usage?range=7d|30d|all&tz=...` — Comprehensive key usage summary with sessions, heatmap, and model breakdown.
+* `GET` / `POST /api/v1/settings/quota-self-resets` — Read or set (admin) the global Self-Service Reset Allowance.
 * `GET /api/v1/quotas` — Summary of Key Quota and Model Quota usage across keys (`ok`, `near`, `exhausted`, `unlimited`).
 * `GET /api/v1/models` — List catalog models and firewall states.
 * `POST /api/v1/models/toggle` — Toggle model active/blocked state.

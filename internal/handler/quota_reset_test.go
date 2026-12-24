@@ -17,6 +17,9 @@ import (
 
 func setupQuotaResetTestKey(t *testing.T, h *Handler, d *db.DB, name string, limit int64) *keys.KeyInfo {
 	t.Helper()
+	if err := h.keys.SetGlobalSelfResets(0); err != nil { // these tests cover the admin flow
+		t.Fatal(err)
+	}
 	if _, err := d.Exec(`INSERT OR IGNORE INTO models (id, name, provider_id, enabled) VALUES ('Claude-Opus-5-5', 'Opus 5.5', 'p', 1)`); err != nil {
 		t.Fatal(err)
 	}

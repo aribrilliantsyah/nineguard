@@ -82,6 +82,7 @@ export function quotaSection(ctx) {
   if (isEdit) {
     api.get(`/keys/${existingKey.id}`).then((k) => {
       (k.model_quotas || []).forEach((q) => addRow(q, true));
+      loadResets(k.quota_self_resets);
       loaded = true;
       render();
     }).catch(() => { loaded = false; render(); });
@@ -255,6 +256,56 @@ export function quotaSection(ctx) {
     onScheduleEdited();
   }
 
+  // ── Self-service resets (ADR 0018): the key's own allowance, or the global one ──
+  let ownResets = false;
+  let resetsTouched = false;
+  const resetsInput = h('input', { class: 'input', type: 'number', min: '0', max: '100', step: '1', 'aria-label': 'Self-service resets per window', style: { width: '130px' } });
+  const followTitle = h('span', { class: 'seg-title' }, 'Use global');
+  const btnGlobalResets = h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': 'false', onclick: () => setOwnResets(false) },
+    followTitle, h('span', { class: 'seg-sub' }, 'no value of its own'));
+  const btnOwnResets = h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': 'false', onclick: () => setOwnResets(true) },
+    h('span', { class: 'seg-title' }, 'Custom'), h('span', { class: 'seg-sub' }, 'this key only'));
+  const resetsProblem = h('div', { class: 'form-error', style: { margin: 0 } });
+  const resetsBox = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--border)' } },
+    h('div', { class: 'seg-wrap' },
+      h('div', { class: 'seg-label' }, 'Self-service resets ', h('span', { class: 'muted' }, '(per window, without admin approval; 0 turns it off)')),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Self-service resets' }, btnGlobalResets, btnOwnResets)),
+    resetsInput, resetsProblem);
+  resetsInput.addEventListener('input', () => { resetsTouched = true; renderResets(); });
+  api.get('/settings/quota-self-resets')
+    .then((s) => { followTitle.textContent = `Use global (${s.quota_self_resets})`; })
+    .catch(() => {});
+
+  const resetsBad = () => {
+    const n = Number(resetsInput.value);
+    return ownResets && (resetsInput.value === '' || !Number.isInteger(n) || n < 0 || n > 100)
+      ? 'Self-service resets must be a whole number from 0 to 100.' : '';
+  };
+
+  // Called with the stored value once the full key has loaded; an edit made meanwhile wins.
+  function loadResets(stored) {
+    if (resetsTouched || stored == null) return;
+    ownResets = true;
+    resetsInput.value = String(stored);
+  }
+
+  function setOwnResets(next) {
+    ownResets = next;
+    resetsTouched = true;
+    renderResets();
+  }
+
+  // Shown whenever the key has any quota, lifetime ones included.
+  function renderResets() {
+    const show = periodsNow().length > 0;
+    resetsBox.style.display = show ? '' : 'none';
+    btnGlobalResets.classList.toggle('on', !ownResets); btnGlobalResets.setAttribute('aria-pressed', String(!ownResets));
+    btnOwnResets.classList.toggle('on', ownResets); btnOwnResets.setAttribute('aria-pressed', String(ownResets));
+    resetsInput.style.display = ownResets ? '' : 'none';
+    resetsInput.disabled = !ownResets || !show; // a hidden field must not fail the form's own validation
+    resetsProblem.textContent = resetsBad();
+  }
+
   // ── Mode + render ──
   function setMode(next) {
     mode = next;
@@ -271,7 +322,11 @@ export function quotaSection(ctx) {
     refreshAccess();
     renderRows();
     renderSchedule();
+    renderResets();
   }
+
+  // The schedule and the self-service block both follow the periods in use.
+  const refreshPeriodBlocks = () => { renderSchedule(); renderResets(); };
 
   // Re-check unsaved rows whenever the access settings change.
   function refreshAccess() {
@@ -281,7 +336,7 @@ export function quotaSection(ctx) {
   }
 
   const node = h('div', { class: 'key-panel' },
-    modeBar, keyBox, modelBox, schedBox,
+    modeBar, keyBox, modelBox, schedBox, resetsBox,
     h('p', { class: 'muted key-panel-note' }, icon('shield'),
       h('span', null, 'Soft post-facto gating: requests are blocked with HTTP 429 once consumed tokens reach the quota. Only one mode is enforced; the other mode\'s settings are kept.')));
 
@@ -292,8 +347,8 @@ export function quotaSection(ctx) {
   return {
     node,
     refreshAccess,
-    // The Key Quota period <select> changed: the schedule block follows the periods in use.
-    refreshSchedule: renderSchedule,
+    // The Key Quota period <select> changed: the blocks below follow the periods in use.
+    refreshSchedule: refreshPeriodBlocks,
     // First problem blocking Save, or '' when fine.
     problem() {
       const bad = validateModelQuotaRows(rowData());
@@ -303,6 +358,8 @@ export function quotaSection(ctx) {
         const sp = fields.problem();
         if (sp) return sp;
       }
+      // Like the schedule, a hidden block cannot block Save.
+      if (periodsNow().length && resetsBad()) return resetsBad();
       const na = rows.find((r) => r.notAllowed);
       return na ? `${na.modelId} is not allowed by this key's access settings. Remove it or change the access.` : '';
     },
@@ -314,6 +371,8 @@ export function quotaSection(ctx) {
       // save: the server keeps unused fields and only writes pins when the effective schedule changes.
       out.quota_reset_schedule = buildSchedulePayload(choice, fields.value());
       if (loaded) out.model_quotas = rows.map((r) => ({ model_id: r.modelId, quota_limit: Number(r.limit.value) || 0, quota_period: r.period.value }));
+      // Left out until the stored value has loaded, like model_quotas.
+      if (loaded && !resetsBad()) out.quota_self_resets = ownResets ? Number(resetsInput.value) : null;
       return out;
     },
     shortModel,

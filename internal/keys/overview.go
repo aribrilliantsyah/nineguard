@@ -27,6 +27,8 @@ type OverviewKey struct {
 	Status      string       `json:"status"`
 	KeyQuota    *ModelQuota  `json:"key_quota"`
 	ModelQuotas []ModelQuota `json:"model_quotas"`
+	// The key's own Self-Service Reset Allowance; nil = follows the global one.
+	QuotaSelfResets *int `json:"quota_self_resets"`
 
 	// The schedule in effect for this key (ADR 0010), also for model-mode keys that have no
 	// key_quota object. A nil effective schedule is the UTC default.
@@ -66,8 +68,11 @@ func (m *Manager) QuotaOverview(warn int, now time.Time) (*QuotaOverview, error)
 		ok := OverviewKey{ID: ki.ID, Name: ki.Name, IsActive: ki.IsActive, QuotaMode: ki.QuotaMode, Status: "unlimited", ModelQuotas: []ModelQuota{},
 			EffectiveResetSchedule: ki.EffectiveResetSchedule, ResetScheduleSource: ki.ResetScheduleSource}
 
+		selfUsage, _ := m.SelfResetUsage(ki.ID)
+		ok.QuotaSelfResets = selfUsage.Own
+
 		if ki.QuotaMode == QuotaModeModel {
-			m.AnnotateModelQuotas(ki, warn, now)
+			m.annotateModelQuotas(ki, selfUsage, warn, now)
 			ok.ModelQuotas = ki.ModelQuotas
 			out.Summary.ModelQuotas += len(ki.ModelQuotas)
 			for _, r := range ki.ModelQuotas {
@@ -105,6 +110,7 @@ func (m *Manager) QuotaOverview(warn int, now time.Time) (*QuotaOverview, error)
 				Percent: QuotaPercent(usage, ki.QuotaLimit), Status: QuotaStatus(usage, ki.QuotaLimit, warn),
 				ResetAt:    resetAtString(ki.QuotaPeriod, resetAt),
 				ResetCount: resetCount, ResetTotal: resetTotal,
+				SelfResetCount: selfUsage.Count(traffic.ResetScopeKey, start), SelfResetsLimit: selfUsage.Limit,
 
 				ResetSchedule: ki.ResetSchedule, EffectiveResetSchedule: ki.EffectiveResetSchedule, ResetScheduleSource: ki.ResetScheduleSource,
 			}

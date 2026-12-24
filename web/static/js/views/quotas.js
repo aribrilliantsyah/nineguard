@@ -6,6 +6,7 @@ import { formatTokensCompact } from '../quotahelpers.js';
 import { barTone, formatResetIn, filterQuotaKeys, quotaFiltersFromParams, aggregateModelQuotas } from '../modelquotas.js';
 import { renderUpstreamQuotas } from './upstream_quotas.js';
 import { openGlobalScheduleDialog } from './globalschedule.js';
+import { openSelfResetsDialog } from './selfresets.js';
 import { nextResetText } from '../resetschedule.js';
 import {
   isAdminUser, resetLabel, resetTotalTooltip, openResetDialog, openHistoryDialog,
@@ -94,6 +95,11 @@ export function mount(root, initialParams) {
     class: 'btn btn-sm', type: 'button', title: 'When client key quotas reset (all keys without their own schedule)',
     onclick: () => openGlobalScheduleDialog({ onChanged: () => load() }),
   }, icon('clock'), 'Reset schedule');
+  // Self-Service Reset Allowance (ADR 0018): the global value, admin only.
+  const selfResetsBtn = h('button', {
+    class: 'btn btn-sm', type: 'button', title: 'How often key holders can reset an exhausted quota themselves',
+    onclick: () => openSelfResetsDialog({ onChanged: () => load() }),
+  }, icon('refresh'), 'Self-service resets');
 
   function stopUpstream() {
     if (upstreamCleanup) upstreamCleanup();
@@ -109,6 +115,7 @@ export function mount(root, initialParams) {
     upstreamTabBtn.setAttribute('aria-selected', String(up));
     clientContainer.style.display = up ? 'none' : 'block';
     scheduleBtn.style.display = up ? 'none' : '';
+    selfResetsBtn.style.display = up ? 'none' : '';
     upstreamContainer.style.display = up ? 'block' : 'none';
     stopUpstream();
     if (up) upstreamCleanup = renderUpstreamQuotas(upstreamContainer);
@@ -120,7 +127,7 @@ export function mount(root, initialParams) {
         h('h1', null, 'Quotas & limits'),
         h('p', null, 'Token limits per client key/model and live rolling capacity from upstream providers.')
       ),
-      h('div', { class: 'page-actions' }, scheduleBtn)
+      h('div', { class: 'page-actions' }, scheduleBtn, isAdminUser() ? selfResetsBtn : null)
     ),
     tabSwitcher,
     clientContainer,

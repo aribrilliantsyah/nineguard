@@ -28,6 +28,8 @@ type ModelQuota struct {
 	ResetAt          *string `json:"reset_at"`
 	ResetCount       int     `json:"reset_count"`
 	ResetTotal       int     `json:"reset_total"`
+	SelfResetCount   int     `json:"self_reset_count"`  // Self-Service Resets in this window
+	SelfResetsLimit  int     `json:"self_resets_limit"` // allowance per window (ADR 0018)
 	Inactive         bool    `json:"inactive"`
 	InactiveReason   string  `json:"inactive_reason,omitempty"`
 
@@ -194,6 +196,7 @@ type KeyUpdate struct {
 	ModelQuotas     *[]ModelQuota
 	ResetSchedule   *ScheduleChange // nil leaves the key's own schedule and pins alone (ADR 0010)
 	CostVisibility  *string         // nil leaves unchanged; non-nil with "show", "hide", or "" (resets to null)
+	SelfResets      *SelfResetsChange // nil leaves the key's own allowance alone (ADR 0018)
 }
 
 // UpdateKeyAll saves the key, its Key Quota, mode and Model Quotas in one transaction.
@@ -287,6 +290,11 @@ func (m *Manager) UpdateKeyAll(id string, u KeyUpdate) (*KeyInfo, error) {
 			return nil, err
 		}
 	}
+	if u.SelfResets != nil {
+		if _, err := tx.Exec(`UPDATE api_keys SET quota_self_resets = ? WHERE id = ?`, u.SelfResets.Value, id); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -326,6 +334,11 @@ func (m *Manager) AnnotateModelQuotas(ki *KeyInfo, warn int, now time.Time) {
 	if len(ki.ModelQuotas) == 0 {
 		return
 	}
+	selfUsage, _ := m.SelfResetUsage(ki.ID)
+	m.annotateModelQuotas(ki, selfUsage, warn, now)
+}
+
+func (m *Manager) annotateModelQuotas(ki *KeyInfo, selfUsage SelfResetUsage, warn int, now time.Time) {
 	resetTimes, _ := traffic.ResetTimes(m.db, ki.ID)
 	usageByPeriod := map[string]map[string]int64{}
 	for i := range ki.ModelQuotas {
@@ -346,6 +359,8 @@ func (m *Manager) AnnotateModelQuotas(ki *KeyInfo, warn int, now time.Time) {
 			resetTimes[traffic.ResetScopeID(traffic.ResetScopeModel, mq.ModelID)],
 			start,
 		)
+		mq.SelfResetCount = selfUsage.Count(traffic.ResetScopeID(traffic.ResetScopeModel, mq.ModelID), start)
+		mq.SelfResetsLimit = selfUsage.Limit
 		mq.InactiveReason = m.InactiveReason(ki, mq.ModelID)
 		mq.Inactive = mq.InactiveReason != ""
 		if mq.Inactive {

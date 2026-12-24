@@ -46,6 +46,8 @@ type KeyInfo struct {
 	EffectiveResetSchedule *traffic.ResetSchedule `json:"effective_quota_reset_schedule"`
 	ResetScheduleSource    string                 `json:"quota_reset_schedule_source"` // key | global | default
 	ResetRule              traffic.ResetRule      `json:"-"`
+	// QuotaSelfResets is the own allowance; nil = follows the global setting. Filled on single-key reads only.
+	QuotaSelfResets *int `json:"quota_self_resets"`
 
 	CostVisibility *string `json:"cost_visibility"` // "show", "hide", or nil (follows global setting)
 
@@ -505,6 +507,7 @@ type CreateKeyOptions struct {
 	ResetSchedule *traffic.ResetSchedule
 
 	CostVisibility *string // "show", "hide", or nil
+	SelfResets     *int    // own Self-Service Reset Allowance; nil follows the global one
 }
 
 // CreateKey issues a new NineGuard API key with customizable model access mode, groups, and allowed models
@@ -581,9 +584,9 @@ func (m *Manager) CreateKeyWithOptions(name string, opts CreateKeyOptions) (*Key
 	}
 	defer tx.Rollback()
 	if _, err = tx.Exec(`
-		INSERT INTO api_keys (id, key, prefix, name, is_active, model_access_mode, model_group_ids, allowed_models, quota_limit, quota_period, quota_mode, quota_reset_schedule, cost_visibility, created_at, updated_at)
-		VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-	`, id, rawKey, prefix, name, modelAccessMode, serializedGroups, serializedModels, quotaLimit, quotaPeriod, quotaMode, encodeSchedule(opts.ResetSchedule), costVis); err != nil {
+		INSERT INTO api_keys (id, key, prefix, name, is_active, model_access_mode, model_group_ids, allowed_models, quota_limit, quota_period, quota_mode, quota_reset_schedule, cost_visibility, quota_self_resets, created_at, updated_at)
+		VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+	`, id, rawKey, prefix, name, modelAccessMode, serializedGroups, serializedModels, quotaLimit, quotaPeriod, quotaMode, encodeSchedule(opts.ResetSchedule), costVis, opts.SelfResets); err != nil {
 		return nil, fmt.Errorf("failed to save new key: %w", err)
 	}
 	if err := replaceModelQuotas(tx, id, opts.ModelQuotas); err != nil {
@@ -609,6 +612,7 @@ func (m *Manager) CreateKeyWithOptions(name string, opts CreateKeyOptions) (*Key
 		ModelQuotas:     append([]ModelQuota(nil), opts.ModelQuotas...),
 		ResetSchedule:   opts.ResetSchedule,
 		CostVisibility:  costVis,
+		QuotaSelfResets: opts.SelfResets,
 		TotalRequests:   0,
 		TotalTokens:     0,
 		CreatedAt:       now,
@@ -715,6 +719,9 @@ func (m *Manager) GetKey(id string) (*KeyInfo, error) {
 	ki.CostVisibility = costVis
 	applyResetSchedule(&ki, ownSched, rawPins, m.globalSchedule())
 	ki.ModelQuotas, _ = m.GetModelQuotas(id) // after QueryRow has released the connection
+	if ki.QuotaSelfResets, _, err = selfResetAllowance(m.db, id); err != nil {
+		return nil, err
+	}
 	ki.IsActive = (isActiveInt == 1)
 	ki.Key = MaskKey(rawKey)
 	ki.RawKey = rawKey
@@ -820,7 +827,7 @@ func (m *Manager) enrichQuotaUsage(list []KeyInfo) {
 			}
 			// List responses carry the summary only; the full rows come from GET /keys/{id}.
 			list[i].ModelQuotas = quotaRows[list[i].ID]
-			m.AnnotateModelQuotas(&list[i], warn, now)
+			m.annotateModelQuotas(&list[i], SelfResetUsage{}, warn, now) // summary only: no allowance queries
 			list[i].ModelQuotaSummary = SummarizeModelQuotas(list[i].ModelQuotas)
 			list[i].ModelQuotas = nil
 		}
